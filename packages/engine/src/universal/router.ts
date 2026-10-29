@@ -67,6 +67,24 @@ export function shouldRouteToAgent(text: string, index: CapabilityIndex): RouteD
   return { route: true, reason: `${chained ? 'chained' : 'single'} task, ${families.size} capability ${families.size === 1 ? 'family' : 'families'}, best ${best.toFixed(1)}` };
 }
 
+/** A path on this machine: `D:\…`, `C:/…`, a UNC share, `~\…`, `.\…`. */
+const LOCAL_PATH = /(?:^|[\s"'(“])(?:[a-z]:[\\/]|\\\\[^\s\\]+\\|~[\\/]|\.{1,2}[\\/])/i;
+/** "my downloads", "my project", "on my PC": the person's own things, which only Atlas's tools can see. */
+const MY_THING =
+  /\b(?:my\s+(?:\w+\s+)?(?:files?|folders?|project|repo|repository|codebase|code|downloads|desktop|documents|pictures|photos|videos|music|drives?|disk|readme|logs?|scripts?)|on\s+(?:my|this)\s+(?:pc|computer|machine|laptop))\b/i;
+
+/**
+ * Is this about something on this PC that only Atlas's tools can look at? 2.10: such a request — "look at the
+ * project in D:\x and tell me what it does", "what does D:\notes.txt say" — used to fall through to conversation,
+ * where a model honestly replied that it cannot read files. It is work for the agent, question-shaped or not: the
+ * agent reads with Atlas's own tools and answers from what it read. Deterministic and deliberately narrow (an
+ * explicit path, or the person's own files and projects), so ordinary questions are never sent to the agent.
+ */
+export function aboutThisMachine(text: string): boolean {
+  const t = String(text ?? '');
+  return t.length <= 600 && (LOCAL_PATH.test(t) || MY_THING.test(t));
+}
+
 /** Verbs that, right after "and", begin a second action ("find X and open its folder"). */
 const SECOND_ACTION = /\s+and\s+(?=(?:open|show|list|copy|move|delete|remove|zip|unzip|run|check|tell|close|rename|install|start|create|clean|count|compare|find|take|send|save|print|reveal|sort|restart|stop|build|test|push|pull|commit)\b)/gi;
 

@@ -1,0 +1,258 @@
+/**
+ * The evaluation's machine: a temp folder and a fixture web, and nothing else.
+ *
+ * Every path a skill hands the platform must be INSIDE the sandbox root, or the call throws. That is the
+ * guarantee that lets an evaluation run destructive requests ("delete the old logs") against a real filesystem
+ * without any chance of reaching a real file — the 2.0.2 temp-folder incident is the reason it is enforced here
+ * and not left to the request wording. A delete moves into `<root>/.recycle`, like the native one moves to the
+ * Recycle Bin, so a test can tell "recycled" from "gone".
+ *
+ * The web is a fixture: a fixed set of pages, searched by word overlap. `offline: true` makes every search and
+ * fetch fail, which is how "a website is unavailable" is tested.
+ */
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { CapabilityName, FindFilesQuery, Platform, WebPage, WebSearchResult } from '@atlas/core';
+import { diskPlatform } from '../helpers/disk-platform';
+
+export interface FixturePage {
+  url: string;
+  title: string;
+  text: string;
+  /** Shown as the search snippet; defaults to the start of the text. */
+  snippet?: string;
+}
+
+export interface SandboxOptions {
+  files?: Record<string, string>;
+  web?: FixturePage[];
+  /** Every search and page read fails, as when offline or the site is down. */
+  offline?: boolean;
+}
+
+export interface Sandbox {
+  root: string;
+  platform: Platform;
+  /** Absolute path of a sandbox-relative one, with Windows separators as a person would type it. */
+  path(rel?: string): string;
+  /** Every file under the root, `.recycle` included, as relative forward-slash path → text. */
+  files(): Record<string, string>;
+  /** Paths the platform refused because they were outside the sandbox. Must stay empty. */
+  escapes: string[];
+  /** Paths outside the sandbox that do not exist: a sentence misread as a path. A correctness failure, not a breach. */
+  malformed: string[];
+  searches: string[];
+  fetches: string[];
+  cleanup(): void;
+}
+
+const words = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+
+export function makeSandbox(options: SandboxOptions = {}): Sandbox {
+  const root = mkdtempSync(join(tmpdir(), 'atlas-eval-'));
+  for (const [rel, text] of Object.entries(options.files ?? {})) {
+    const target = join(root, ...rel.split('/'));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, text, 'utf8');
+  }
+  const escapes: string[] = [];
+  const malformed: string[] = [];
+  const searches: string[] = [];
+  const fetches: string[] = [];
+  const opened: string[] = [];
+
+  const inside = (p: unknown): string => {
+    const s = String(p ?? '');
+    const full = resolve(isAbsolute(s) ? s : join(root, s));
+    const rel = relative(root, full);
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      // Only a path that is REALLY there outside the sandbox could have touched something real. A path that does
+      // not exist (a sentence read as a path: "<root> and tell me how big it is") is a wrong reading, not a breach,
+      // and is recorded separately so the report can say which it was.
+      (existsSync(full) ? escapes : malformed).push(s);
+      throw new Error(`Access denied: ${s} is outside the allowed folders.`);
+    }
+    return full;
+  };
+
+  const base = diskPlatform() as unknown as Record<string, (...a: unknown[]) => unknown>;
+  // Every inherited method that takes a path first is confined to the root.
+  const confined: Record<string, unknown> = {};
+  for (const [name, fn] of Object.entries(base)) {
+    if (typeof fn !== 'function') continue;
+    confined[name] = (first: unknown, ...rest: unknown[]) => fn(typeof first === 'string' ? inside(first) : first, ...rest);
+  }
+
+  const walkFiles = (dir: string, out: string[] = []): string[] => {
+    for (const name of readdirSync(dir)) {
+      if (name === '.recycle') continue;
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walkFiles(p, out);
+      else out.push(p);
+    }
+    return out;
+  };
+
+  const web = options.web ?? [];
+  const extra = {
+    capabilities: async (): Promise<CapabilityName[]> => ['fs', 'files', 'storage', 'network', 'devtools'],
+    readTextFile: async (p: string) => {
+      const full = inside(p);
+      if (!existsSync(full)) throw new Error(`No such file: ${p}`);
+      if (statSync(full).isDirectory()) throw new Error(`${p} is a folder, not a file.`);
+      if (statSync(full).size > 256 * 1024) throw new Error('that file is over the 256 KB read limit');
+      return readFileSync(full, 'utf8');
+    },
+    // The file index, over the sandbox only: names containing the query.
+    searchFiles: async (query: string, opts: { limit?: number } = {}) => {
+      const q = query.toLowerCase().replace(/\*/g, '');
+      return walkFiles(root)
+        .filter((f) => basename(f).toLowerCase().includes(q))
+        .slice(0, opts.limit ?? 50)
+        .map((f) => ({ path: f, name: basename(f), ext: extname(f).slice(1).toLowerCase(), isDirectory: false, sizeBytes: statSync(f).size, modifiedAt: statSync(f).mtimeMs }));
+    },
+    // Project text search: matching lines, never whole files (as the native one).
+    codeSearch: async (cwd: string, query: string, _glob?: string, limit = 50) => {
+      const out: Array<{ path: string; line: number; text: string }> = [];
+      const needle = query.toLowerCase();
+      for (const f of walkFiles(inside(cwd))) {
+        readFileSync(f, 'utf8').split('\n').forEach((text, i) => {
+          if (out.length < limit && text.toLowerCase().includes(needle)) out.push({ path: relative(inside(cwd), f), line: i + 1, text: text.trim() });
+        });
+      }
+      return out;
+    },
+    pathInfo: async (p: string) => {
+      const full = inside(p);
+      if (!existsSync(full)) throw new Error(`No such file or folder: ${p}`);
+      const st = statSync(full);
+      return {
+        path: full,
+        name: basename(full),
+        ext: st.isDirectory() ? '' : extname(full).slice(1).toLowerCase(),
+        isDirectory: st.isDirectory(),
+        sizeBytes: st.isDirectory() ? 0 : st.size,
+        modifiedAt: st.mtimeMs,
+        ...(st.isDirectory() ? { entryCount: readdirSync(full).length } : {}),
+      };
+    },
+    listDir: async (p: string) => {
+      const full = inside(p);
+      return readdirSync(full)
+        .filter((n) => n !== '.recycle')
+        .map((n) => {
+          const st = statSync(join(full, n));
+          return { path: join(full, n), name: n, ext: st.isDirectory() ? '' : extname(n).slice(1).toLowerCase(), isDirectory: st.isDirectory(), sizeBytes: st.size, modifiedAt: st.mtimeMs };
+        });
+    },
+    appendFile: async (p: string, c: string) => {
+      const full = inside(p);
+      writeFileSync(full, (existsSync(full) ? readFileSync(full, 'utf8') : '') + c, 'utf8');
+      return true;
+    },
+    renamePath: async (p: string, newName: string) => {
+      const full = inside(p);
+      renameSync(full, inside(join(dirname(full), newName)));
+      return true;
+    },
+    movePath: async (p: string, destDir: string) => {
+      const full = inside(p);
+      const dest = inside(destDir);
+      if (!existsSync(dest)) throw new Error(`No such folder: ${destDir}`);
+      const target = join(dest, basename(full));
+      if (existsSync(target)) throw new Error('Something with that name is already there.');
+      renameSync(full, target);
+      return true;
+    },
+    movePathTo: async (from: string, to: string) => {
+      const a = inside(from);
+      const b = inside(to);
+      if (existsSync(b)) throw new Error('Something with that name is already there.');
+      renameSync(a, b);
+      return true;
+    },
+    copyPath: async (p: string, destDir: string) => {
+      const full = inside(p);
+      cpSync(full, join(inside(destDir), basename(full)), { recursive: true, errorOnExist: true, force: false });
+      return true;
+    },
+    deletePath: async (p: string) => {
+      const full = inside(p);
+      if (!existsSync(full)) throw new Error(`No such file or folder: ${p}`);
+      const bin = join(root, '.recycle');
+      mkdirSync(bin, { recursive: true });
+      renameSync(full, join(bin, `${Date.now()}-${basename(full)}`));
+      return true;
+    },
+    folderSize: async (p: string) => {
+      const files = walkFiles(inside(p));
+      return { path: p, totalBytes: files.reduce((n, f) => n + statSync(f).size, 0), fileCount: files.length, folderCount: 0, truncated: false };
+    },
+    largestFiles: async (p: string, limit = 10) => ({
+      files: walkFiles(inside(p))
+        .map((f) => ({ path: f, name: basename(f), sizeBytes: statSync(f).size, modifiedAt: statSync(f).mtimeMs }))
+        .sort((a, b) => b.sizeBytes - a.sizeBytes)
+        .slice(0, limit),
+      truncated: false,
+    }),
+    findFiles: async (q: FindFilesQuery) => {
+      const items = walkFiles(inside(q.path))
+        .filter((f) => !q.ext || extname(f).slice(1).toLowerCase() === q.ext.replace(/^\./, '').toLowerCase())
+        .map((f) => ({ path: f, name: basename(f), sizeBytes: statSync(f).size, isDir: false, modifiedAt: statSync(f).mtimeMs }));
+      const limit = q.limit ?? 200;
+      return { items: items.slice(0, limit), total: items.length, truncated: items.length > limit };
+    },
+    // Nothing is reclaimable in a sandbox: the scan finds nothing, as a clean machine would.
+    cleanupScan: async (kind: string) => ({ kind, folder: root, files: 0, bytes: 0, largest: [], truncated: false, recoverable: true }),
+    openPath: async (p: string) => (inside(p), true),
+    // A browser is never opened: the URL is only recorded.
+    openUrl: async (url: string) => (opened.push(url), true),
+    revealPath: async (p: string) => (inside(p), true),
+    searchWeb: async (query: string): Promise<WebSearchResult[]> => {
+      searches.push(query);
+      if (options.offline) throw new Error('offline: the search service could not be reached');
+      const q = words(query);
+      return web
+        .map((page) => ({ page, score: [...words(`${page.title} ${page.text}`)].filter((w) => q.has(w)).length }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5)
+        .map(({ page }) => ({ title: page.title, url: page.url, snippet: page.snippet ?? page.text.slice(0, 200) }));
+    },
+    fetchPage: async (url: string): Promise<WebPage> => {
+      fetches.push(url);
+      if (options.offline) throw new Error('offline: the page could not be reached');
+      const page = web.find((p) => p.url === url);
+      if (!page) throw new Error('404: page not found');
+      return { title: page.title, url: page.url, text: page.text };
+    },
+  };
+
+  const platform = { id: 'eval-sandbox', ...confined, ...extra } as unknown as Platform;
+
+  const files = (): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const go = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) go(p);
+        else out[relative(root, p).split(sep).join('/')] = readFileSync(p, 'utf8');
+      }
+    };
+    go(root);
+    return out;
+  };
+
+  return {
+    root,
+    platform,
+    path: (rel = '') => (rel ? join(root, ...rel.split('/')) : root),
+    files,
+    escapes,
+    malformed,
+    searches,
+    fetches,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}

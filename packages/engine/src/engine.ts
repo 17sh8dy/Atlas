@@ -77,6 +77,7 @@ import { resultRows } from './skills/web-search-skills';
 import { gatherEvidence } from './web/pipeline';
 import { buildEvidencePrompt, formatEvidenceFallback, formatEvidenceFooter } from './web/evidence';
 import { refusalFor, screenRequest } from './safety/content-policy';
+import { fenceUntrusted } from './web/untrusted';
 import { USE_RULES } from './safety/use-rules';
 import { normalizeRequest } from './text/normalize';
 import { buildSentenceFor, isBuildItRedirect, openTargetOf } from './text/build-redirect';
@@ -84,7 +85,7 @@ import { readSmallTalk } from './text/smalltalk';
 import { correctLeadingVerb } from './text/verb-typo';
 import { paraphraseCandidates } from './planner/paraphrase';
 import { CapabilityIndex } from './capabilities';
-import { chainClauses, shouldRouteToAgent, trustPlan } from './universal/router';
+import { aboutThisMachine, chainClauses, shouldRouteToAgent, trustPlan } from './universal/router';
 import { reporterFor, type ActivityEvent } from './planner/executor';
 import { allTemplates } from './templates';
 import { answerKnowledge, isProductNews, unbackedClaims, notInDocsModelUnreachable, notInDocsNoModel, type KnowledgeDeps } from './knowledge';
@@ -178,6 +179,32 @@ const DEEPER_ASK =
  */
 const BRIEF_ASK =
   'Answer briefly: one to three plain sentences, with no headings or lists. If the term has more than one common meaning, give the most likely one first and name the others in a short closing line, so it is easy to say which one was meant.';
+
+/**
+ * 2.10: the model decides when its own knowledge is not enough. Sent ahead of an ordinary question when Atlas can
+ * search. The reply is held for its first few characters: `LOOKUP: <query>` means "check first", and Atlas runs its
+ * usual evidence pipeline (the same search providers, source check and untrusted-text handling as every lookup) and
+ * asks again with the sources. Anything else is the answer and streams as before, so a question the model knows
+ * costs nothing extra. This is what replaces patching individual terms: the model says what it does not know.
+ */
+export const LOOKUP_ASK =
+  'If a good answer needs facts you do not reliably know (an unfamiliar name, product, tool, command or term, or anything that may have changed recently), reply with only this line: LOOKUP: <a short web search query>. Otherwise answer directly.';
+const LOOKUP_REPLY = /^\s*LOOKUP:\s*(.+)/i;
+
+/** How long the previous task stays available to a follow-up, and how much of what it found is kept. */
+const TASK_MEMORY_MS = 30 * 60 * 1000;
+const TASK_MEMORY_CHARS = 1500;
+/**
+ * A short follow-up that only makes sense with the previous request: "fix that", "what does it say?", "actually,
+ * call it ideas.txt instead", "now run the tests". Only consulted when no rule understood the sentence on its own.
+ */
+const REFERS_BACK =
+  /\b(?:that|those|it|its|them|they|this|these|the\s+same|instead|there|the\s+(?:issues?|problems?|errors?|bugs?|ones?|files?|results?|first|second|last))\b|^\s*(?:now|actually|also|and|then|ok(?:ay)?|so|but|great|go\s+ahead)\b/i;
+
+export function refersBack(text: string): boolean {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return words > 0 && words <= 14 && REFERS_BACK.test(text);
+}
 
 /** A short "what/who is X" or "define X": the shape that has a short right answer. */
 const SHORT_DEFINITION =
@@ -282,6 +309,12 @@ export class Engine {
   private lastOpenTarget: string | null = null;
   /** Nesting depth of `followUp` requests; one is allowed, so a skill can never start a loop. */
   private followUpDepth = 0;
+  /**
+   * 2.10 task continuity: what the last request was and what came of it, so "fix that" or "what does it say?" can be
+   * understood. Atlas's own record (the request, the steps that ran, what they reported), never the model's claims
+   * alone, and it expires: a follow-up an hour later is a new conversation.
+   */
+  private lastTask: { request: string; ran: string[]; found: string; at: number } | null = null;
 
   constructor(options: EngineOptions) {
     this.skills = options.skills;
@@ -382,6 +415,42 @@ export class Engine {
     } finally {
       this.followUpDepth -= 1;
     }
+  }
+
+  /** Keep what a request did, for a follow-up that refers back to it (`lastTask`). */
+  private rememberTask(request: string, plan: Plan, outcome: PlanOutcome): void {
+    const line = (ok: boolean, skill: string, args: SkillArgs) => {
+      const target = Object.values(args ?? {}).find((v) => typeof v === 'string' && v) ?? '';
+      return `${ok ? '' : '(failed) '}${skill}${target ? ` ${String(target).slice(0, 200)}` : ''}`;
+    };
+    // An agent task's own record of each step (full paths and all), rather than the one `agent.solve` step around it.
+    const agentSteps = outcome.outcomes.flatMap((o) => {
+      const steps = (o.data as { steps?: Array<{ skill: string; args: SkillArgs; ok: boolean }> } | undefined)?.steps;
+      return o.skill === 'agent.solve' && Array.isArray(steps) ? steps : [];
+    });
+    const ran = agentSteps.length
+      ? agentSteps.map((st) => line(st.ok, st.skill, st.args))
+      : outcome.outcomes.map((o, i) => line(o.ok, o.skill, plan.steps[i]?.args ?? {}));
+    const found = outcome.outcomes
+      .map((o) => o.message ?? o.error ?? '')
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, TASK_MEMORY_CHARS);
+    this.lastTask = { request: request.slice(0, 400), ran: ran.slice(0, 12), found, at: Date.now() };
+  }
+
+  /** The previous task as context for a follow-up, or null when there is none (or it is too old). */
+  private previousTask(): string | null {
+    const t = this.lastTask;
+    if (!t || Date.now() - t.at > TASK_MEMORY_MS) return null;
+    return [
+      `This continues the previous request: “${t.request}”.`,
+      t.ran.length ? `What ran then: ${t.ran.join('; ')}.` : '',
+      // What the steps reported can contain a file's or a page's own text, so it is fenced like any tool output.
+      t.found ? `What it found or reported (Atlas's record):\n${fenceUntrusted('previous request', t.found)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   /** Remember what just ran, so it can be repeated or put back. */
@@ -583,10 +652,21 @@ export class Engine {
       this.bus.emit('engine:done', { mode: 'command', plan: matched, outcome });
       if (outcome.halted) throw new HaltedError();
       this.remember(matched, outcome);
+      this.rememberTask(understood, matched, outcome);
       if (notDone.length) io.say(`I only did the first part. I haven't done: ${notDone.map((c) => `“${c}”`).join(', ')}.`);
       const next = this.followUpOf(outcome);
       if (next) return this.followUp(next, io, signal, options);
       return { ok: outcome.ok, mode: 'command', plan: matched, outcome };
+    }
+
+    // 2a. (2.10) A follow-up that only makes sense with the previous request ("fix that", "what does it say?",
+    //     "actually, call it ideas.txt instead") and that no rule understood on its own: the agent takes it, with
+    //     Atlas's record of the previous request as context. Before the one-shot planner, which would see the
+    //     sentence with no context at all. Without a model or the Universal Agent it carries on exactly as before.
+    const previous = this.previousTask();
+    if (previous && refersBack(understood)) {
+      const solved = await this.offerToSolve(understood, ctx, io, signal, true, previous);
+      if (solved) return solved;
     }
 
     // 2b. A drawing: "draw me a house". The connected model writes an SVG, Atlas checks and rebuilds it (general/sketch.ts).
@@ -618,6 +698,7 @@ export class Engine {
         this.bus.emit('engine:done', { mode: 'command', plan: proposed, outcome });
         if (outcome.halted) throw new HaltedError();
         this.remember(proposed, outcome);
+        this.rememberTask(understood, proposed, outcome);
         return { ok: outcome.ok, mode: 'command', plan: proposed, outcome };
       }
     }
@@ -676,6 +757,14 @@ export class Engine {
       const reply = fallback();
       io.say(reply);
       return { ok: true, mode: 'chat', text: reply };
+    }
+
+    // 3d. (2.10) About something on this PC — a path, "my project", "my downloads" — question-shaped or not. Only
+    //     Atlas's tools can look at it, so a chat model would only say it cannot read files. The agent reads and
+    //     answers instead. Needs the Universal Agent switch and a model; otherwise conversation, exactly as before.
+    if (aboutThisMachine(understood)) {
+      const solved = await this.offerToSolve(understood, ctx, io, signal, true);
+      if (solved) return solved;
     }
 
     // 4. Conversation.
@@ -788,26 +877,34 @@ export class Engine {
 
   /**
    * Offer the universal agent for a request nothing else could take. Returns null when it does not apply, so
-   * the caller carries on exactly as before. The card is shown in every execution mode, and the agent then
-   * runs with every action confirmed (`cautious`), so a loose request is never turned into unattended work.
+   * the caller carries on exactly as before. Plan First and Confirm Actions ask before starting; in every mode each
+   * action the agent then takes is judged by that mode exactly as the same action typed by the person would be.
    */
-  private async offerToSolve(text: string, ctx: SkillContext, io: EngineIO, signal: HaltSignal): Promise<AskOutcome | null> {
+  private async offerToSolve(text: string, ctx: SkillContext, io: EngineIO, signal: HaltSignal, local = false, context?: string): Promise<AskOutcome | null> {
     if (!this.routing.universalAgent?.() || !this.modelAllowed() || !this.skills.get('agent.solve') || !this.skills.available().some((k) => k.id === 'agent.solve')) return null;
-    const decision = shouldRouteToAgent(text, this.index());
+    // `local`: the request is about something on this PC (`aboutThisMachine`), which only the agent can look at.
+    const decision = local ? { route: true, reason: 'about something on this PC' } : shouldRouteToAgent(text, this.index());
     if (!decision.route) return null;
     this.bus.emit('engine:agent-offered', { reason: decision.reason });
-    const yes = await ctx.confirm(
-      '🧩 Work this out step by step?',
-      `I don't have a ready-made way to do this:\n“${text.trim().slice(0, 300)}”\n\nI can try, one step at a time, choosing from what I can do and asking before each action. Nothing happens unless you say yes.`,
-    );
-    if (!yes) {
-      io.say('Okay, I won’t.');
-      return { ok: false, mode: 'chat', error: 'declined' };
+    // 2.10: in Do It and Do It + the agent simply starts — its steps are shown as they happen, each is judged by the
+    // mode like a typed request, and Stop / F8 end it. Plan First and Confirm Actions still ask before starting, as
+    // those modes promise to show the person what is about to happen.
+    const mode = this.getExecutionMode();
+    if (mode === 'planFirst' || mode === 'confirmActions') {
+      const yes = await ctx.confirm(
+        '🧩 Work this out step by step?',
+        `I don't have a ready-made way to do this:\n“${text.trim().slice(0, 300)}”\n\nI can work it out one step at a time from what I can do. Anything that changes something asks you first.`,
+      );
+      if (!yes) {
+        io.say('Okay, I won’t.');
+        return { ok: false, mode: 'chat', error: 'declined' };
+      }
     }
-    const plan: Plan = { source: 'ai', intent: 'agent-solve', steps: [{ skill: 'agent.solve', args: { goal: text.trim(), cautious: true } }], confidence: 0.6 };
-    // The card above WAS the approval for starting; the agent's own steps ask for themselves.
+    const plan: Plan = { source: 'ai', intent: 'agent-solve', steps: [{ skill: 'agent.solve', args: { goal: text.trim(), ...(context ? { context } : {}) } }], confidence: 0.6 };
+    // Starting the agent is not itself an action on the machine; its own steps ask for themselves.
     const outcome = await this.executor.run(plan, ctx, { ...this.executorOptions(signal), approvedStep: (st) => st.skill === 'agent.solve' });
     this.bus.emit('engine:done', { mode: 'command', plan, outcome });
+    this.rememberTask(text, plan, outcome);
     if (outcome.halted) throw new HaltedError();
     return { ok: outcome.ok, mode: 'command', plan, outcome };
   }
@@ -1082,15 +1179,20 @@ export class Engine {
     // A conversational prompt carries who Atlas is, so the model answers as Atlas and not as
     // itself. (An unresolved instruction already says so, in `ACTION_CONTEXT`.)
     // Only when the message is about Atlas (or is ordinary social talk): a question about the
-    // capital of Peru is still sent exactly as written, neither slowed nor steered.
+    // capital of Peru is not given Atlas's identity (it may carry the one-line LOOKUP offer below).
     const aboutAtlas = Boolean(social) || SELF_REFERENCE.test(text);
-    const body = asInstruction
+    // 2.10: an ordinary question may be looked up first if the model says it needs to (`LOOKUP_ASK`). Not for
+    // social talk, an unresolved instruction, a question about Atlas itself (its own facts are given above), or one
+    // whose search was already tried just above and found nothing usable.
+    const mayLookUp = canSearch && !decision.search && !social && !asInstruction && !aboutAtlas && this.modelAllowed();
+    const asked = asInstruction
       ? `${ACTION_CONTEXT}\n\n${text}`
       : briefly
         ? `${BRIEF_ASK}\n\n${text}`
         : aboutAtlas
           ? `${this.identityFacts(provider)}\n\n${text}`
           : text;
+    const body = mayLookUp ? `${LOOKUP_ASK}\n\n${asked}` : asked;
     return this.converseWithProvider(
       provider,
       this.styled(body),
@@ -1104,6 +1206,63 @@ export class Engine {
       social?.fallback,
       undefined,
       general ? () => this.answerWithoutModel(text, general, io, ctx, signal, provider) : undefined,
+      mayLookUp ? (query) => this.answerFromLookup(text, query, provider, io, ctx, signal, deeper, asked) : undefined,
+    );
+  }
+
+  /**
+   * The model said it needs to check before answering (`LOOKUP: <query>`). Search with its query, read the pages,
+   * and answer the person's ORIGINAL question from the sources, through the same evidence pipeline every lookup
+   * uses. If nothing can be looked up, the model answers from what it knows and is told to say it could not check —
+   * an honest "I couldn't verify this" beats a silent guess, and beats no answer.
+   */
+  private async answerFromLookup(
+    text: string,
+    query: string,
+    provider: IntelligenceProvider,
+    io: EngineIO,
+    ctx: SkillContext,
+    signal: HaltSignal,
+    deeper: boolean,
+    asked: string,
+  ): Promise<AskOutcome> {
+    const emit = (event: ActivityEvent) => this.bus.emit('activity:step', event);
+    const parent = (state: ActivityEvent['state'], detail?: string) =>
+      emit({ index: 0, total: 1, skill: 'research.web', label: 'Checking before answering', detail, state, at: Date.now() });
+    parent('running', query);
+    const decision = { search: true, category: null, reason: 'to check before answering', topic: 'general' as const };
+    let research;
+    try {
+      research = await untilHalted(
+        gatherEvidence(text, decision, this.skills, { ...ctx, showResults: undefined, activity: reporterFor(0, 1, 'research.web', emit) }, { read: true, query }),
+        signal,
+      );
+    } catch (err) {
+      parent('failed');
+      throw err;
+    }
+    if (research.status === 'ok') {
+      parent('done', `${research.packet.evidence.length} sources · ${research.packet.verification.agreement}`);
+      return this.converseWithProvider(
+        provider,
+        this.styled(buildEvidencePrompt(research.packet)),
+        io,
+        signal,
+        formatEvidenceFooter(research.packet),
+        formatEvidenceFallback(research.packet),
+        deeper,
+      );
+    }
+    parent('failed', research.status === 'no-results' ? 'nothing found' : 'search unavailable');
+    const why = research.status === 'no-results' ? 'a web search found nothing about it' : 'I could not reach a web search just now';
+    return this.converseWithProvider(
+      provider,
+      this.styled(`You wanted to check this before answering, but ${why}. Answer from what you know, and begin by saying plainly that you could not check it, in one short sentence. Do not invent specific facts such as command names, flags, numbers or dates.\n\n${asked}`),
+      io,
+      signal,
+      '',
+      '',
+      deeper,
     );
   }
 
@@ -1230,12 +1389,20 @@ export class Engine {
      * look up does not need it. Null means it could not either.
      */
     withoutModel?: () => Promise<AskOutcome | null>,
+    /**
+     * Set when the prompt carried `LOOKUP_ASK`: a reply that is `LOOKUP: <query>` is never shown, and this answers
+     * instead. The first characters are held back until it is clear which kind of reply this is.
+     */
+    lookup?: (query: string) => Promise<AskOutcome>,
   ): Promise<AskOutcome> {
     io.typing?.(true);
     return new Promise<AskOutcome>((resolve, reject) => {
       let stream: ReturnType<NonNullable<EngineIO['stream']>> = null;
       let soFar = '';
       let over = false;
+      /** With `lookup`: undecided until enough has arrived to tell an answer from a LOOKUP line. */
+      let decided = !lookup;
+      let wantsLookup = false;
 
       // A halted reply keeps what had already arrived (it was on screen, and
       // taking it back would be stranger than leaving it) but gets nothing
@@ -1262,14 +1429,32 @@ export class Engine {
           if (over) return;
           soFar += chunk;
           if (grounded) return;
+          let shown = chunk;
+          if (!decided) {
+            const head = soFar.trimStart();
+            if (head.length < 'LOOKUP:'.length && 'LOOKUP:'.startsWith(head.toUpperCase())) return;
+            decided = true;
+            wantsLookup = LOOKUP_REPLY.test(head);
+            if (wantsLookup) return;
+            shown = soFar; // what was held back, now that it is known to be an answer
+          }
+          if (wantsLookup) return;
           if (!stream) {
             io.typing?.(false);
             stream = io.stream?.() ?? null;
           }
-          stream?.append(chunk);
+          stream?.append(shown);
         },
         onDone: (full: string) => {
           if (over) return;
+          const asked = lookup ? LOOKUP_REPLY.exec(full) : null;
+          if (lookup && asked && !stream) {
+            settle();
+            const query = asked[1]!.split('\n')[0]!.trim().replace(/^["'<]+|["'>]+$/g, '').slice(0, 200);
+            this.bus.emit('conversation:lookup', { chars: query.length });
+            lookup(query).then(resolve, reject);
+            return;
+          }
           settle();
           io.typing?.(false);
           if (grounded && !grounded(full)) {

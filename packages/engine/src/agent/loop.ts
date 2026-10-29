@@ -100,7 +100,9 @@ export type AgentStopReason =
   | 'malformed'
   | 'repeated-failure'
   | 'declined'
-  | 'halted';
+  | 'halted'
+  /** The model needed something only the person can say, and the question was asked (or could not be). */
+  | 'needs-input';
 
 export interface AgentTaskReport {
   ok: boolean;
@@ -136,6 +138,11 @@ export interface AgentDeps {
   scale?: AgentScale;
   /** The machine read-back (`verify/probes.ts`), so a step can be independently confirmed, not merely reported. */
   verify?: import('../planner/executor').ExecutorOptions['verify'];
+  /**
+   * The engine's own pre-approval (Allowed Folders), so an agent step is judged exactly as the same step typed by
+   * the person would be. Absent: nothing is pre-approved, which only ever means more cards, never fewer.
+   */
+  isPreapproved?: import('../planner/executor').ExecutorOptions['isPreapproved'];
   /**
    * Diagnostics: called with each prompt, the model's raw reply and what Atlas did with it. Off unless the caller
    * sets it (the app does so only while a developer flag is on), so prompts are never kept by default.
@@ -224,7 +231,27 @@ export interface AgentTaskConfig {
    * the text to show: this is where "the model said" is kept apart from "Atlas saw". Absent: the summary as is.
    */
   frame?(view: { message: string; steps: readonly AgentStepLog[]; reason: AgentStopReason; ok: boolean; goal: string }): string;
+  /**
+   * `find_capabilities`: the model asks for tools it was not shown ("I need to rename a file"). Returns catalog
+   * lines, and whatever it returns becomes offerable. It never runs anything and is not counted as a step.
+   * Absent: the verb is not offered.
+   */
+  discover?(need: string): string;
+  /**
+   * `ask_user`: the model may ask the person one question when the request is genuinely ambiguous or something only
+   * they know is missing. Absent: the verb is not offered.
+   */
+  askUser?: boolean;
+  /** One line telling the model what the current mode lets it do without asking, so it does not ask first. */
+  permissions?: string;
 }
+
+/** How many times one task may ask for more tools, so a model cannot spend its budget browsing. */
+const MAX_DISCOVERIES = 4;
+/** How many questions one task may put to the person. */
+const MAX_QUESTIONS = 2;
+export const FIND_VERB = 'find_capabilities';
+export const ASK_VERB = 'ask_user';
 
 const DEFAULT_HISTORY_CHARS = 7000;
 /** The newest entries are kept in full; older ones are squeezed to a line each. */
@@ -455,6 +482,8 @@ export async function runAgentTask(
   let autoChecked = false;
   /** What each file was last written as, so the same file is not written again unchanged. */
   const written = new Map<string, string>();
+  let discoveries = 0;
+  let questions = 0;
 
   for (let i = 0; i < config.maxIterations; i++) {
     if (signal?.aborted) return halted();
@@ -466,16 +495,26 @@ export async function runAgentTask(
       ? `You may ONLY use these actions (${config.extraInstruction}):`
       : 'You may ONLY use these actions:';
     const catalogNow = config.select ? config.select({ goal, recent: history.slice(-3).map((h) => h.compact), steps }) : catalog;
+    const verbs = [
+      ...(config.discover && discoveries < MAX_DISCOVERIES
+        ? [`  {"skill":"${FIND_VERB}","args":{"need":string}} — when none of the actions below fits, describe what you need in a few words and Atlas shows you more of what it can do.`]
+        : []),
+      ...(config.askUser && questions < MAX_QUESTIONS
+        ? [`  {"skill":"${ASK_VERB}","args":{"question":string,"options"?:string[]}} — only when the request is ambiguous in a way that changes the result, or needs something only the user knows.`]
+        : []),
+    ];
     const prompt = [
       `You are Atlas's ${config.role}, working step by step toward one goal.`,
       `Goal: ${goal}`,
       USE_RULES + ' If the goal is like that, reply {"done":true,"summary":...} saying you will not do it.',
       UNTRUSTED_RULE,
+      ...(config.permissions ? [config.permissions] : []),
       ...contextLines,
       ...(config.spec ? [renderSpec(config.spec, state)] : []),
-      'Reply with JSON only, no prose. One of two shapes:',
+      'Reply with JSON only, no prose. One of these shapes:',
       '  {"done":true,"summary":string} — the goal is complete, or cannot be; explain which and why. Do not say it is complete unless a build, test or check has passed since your last change.',
       '  {"skill":string,"args":object,"say"?:string} — one next action to take.',
+      ...verbs,
       actionsLine,
       catalogNow,
       '',
@@ -549,7 +588,7 @@ export async function runAgentTask(
       if (state.everChanged && !state.verified && !autoChecked && folder && deps.skills.get('project.check') && config.allow('project.check', 'project')) {
         autoChecked = true;
         const checkPlan: Plan = { source: 'ai', intent: 'agent-step', steps: [{ skill: 'project.check', args: { path: folder } }], confidence: 1 };
-        const checked = await deps.executor.run(checkPlan, ctx, { mode: deps.getExecutionMode(), signal, verify: deps.verify });
+        const checked = await deps.executor.run(checkPlan, ctx, { mode: deps.getExecutionMode(), signal, verify: deps.verify, isPreapproved: deps.isPreapproved });
         if (checked.halted) return halted();
         const result = checked.outcomes[0];
         const data = result?.data as { ok?: boolean } | undefined;
@@ -571,6 +610,40 @@ export async function runAgentTask(
     const skillId = action.skill!;
     const domain = deps.skills.get(skillId)?.domain ?? '';
     deps.trace?.({ step: i, note: `action ${skillId} ${JSON.stringify(action.args ?? {}).slice(0, 200)}` });
+
+    // The two verbs. Neither is an action on the machine: one widens what may be chosen, the other asks the person.
+    if (skillId === FIND_VERB && config.discover && discoveries < MAX_DISCOVERIES) {
+      discoveries += 1;
+      unusableStreak = 0;
+      const need = String((action.args as { need?: unknown } | undefined)?.need ?? '').trim().slice(0, 200);
+      const found = need ? config.discover(need) : '';
+      history.push({
+        full: found ? `Atlas found these for “${need}” (they are now available):\n${found}` : `Atlas has nothing for “${need || '(nothing said)'}”. Use what is offered, or finish and say what is missing.`,
+        compact: `(${FIND_VERB}: ${need.slice(0, 60)})`,
+      });
+      continue;
+    }
+    if (skillId === ASK_VERB && config.askUser && questions < MAX_QUESTIONS) {
+      questions += 1;
+      unusableStreak = 0;
+      const a = (action.args ?? {}) as { question?: unknown; options?: unknown };
+      const question = String(a.question ?? '').trim().slice(0, 300) || 'What exactly would you like me to do?';
+      const options = Array.isArray(a.options) ? a.options.map(String).filter(Boolean).slice(0, 4) : [];
+      if (!ctx.clarify) return finish(steps.some((s) => s.ok), question, 'needs-input');
+      const answer = await ctx.clarify({
+        question,
+        choices: [
+          ...options.map((o, n) => ({ id: `o${n}`, label: o, value: o })),
+          { id: 'other', label: options.length ? 'Something else' : 'Tell me', input: { placeholder: 'Type your answer' } },
+        ],
+      });
+      if (signal?.aborted) return halted();
+      const said =
+        answer.kind === 'text' ? answer.text : answer.kind === 'choice' ? (options[Number(answer.id.slice(1))] ?? '') : '';
+      if (!said.trim()) return finish(steps.some((s) => s.ok), `I stopped here: I needed an answer to “${question}”.`, 'needs-input');
+      history.push({ full: `You asked the user: “${question}”. They answered: “${said.slice(0, 300)}”. Carry on with that.`, compact: `(asked the user; answer: ${said.slice(0, 60)})` });
+      continue;
+    }
     if (!config.allow(skillId, domain)) {
       deps.trace?.({ step: i, note: 'not offered' });
       if (++unusableStreak >= 4) return finish(steps.some((s) => s.ok), "I couldn't get a usable action from the model four times in a row, so I'm stopping rather than keep asking.", 'malformed');
@@ -633,9 +706,17 @@ export async function runAgentTask(
       steps: [{ skill: skillId, args: check.args }],
       confidence: 1,
     };
-    const outcome = await deps.executor.run(plan, ctx, { mode: deps.getExecutionMode(), signal, verify: deps.verify });
-    if (outcome.halted) return halted();
+    // Shown in the activity panel under the task, so the person can follow (and stop) what the agent is doing.
+    const label = deps.skills.get(skillId)?.label ?? skillId;
+    const shown = ctx.activity?.step(label, describeChange(skillId, check.args).slice(skillId.length).trim() || undefined);
+    const outcome = await deps.executor.run(plan, ctx, { mode: deps.getExecutionMode(), signal, verify: deps.verify, isPreapproved: deps.isPreapproved });
+    if (outcome.halted) {
+      shown?.failed('stopped');
+      return halted();
+    }
     const stepOutcome = outcome.outcomes[0];
+    if (stepOutcome?.ok) shown?.done();
+    else shown?.failed(stepOutcome?.skipped ? 'declined' : undefined);
 
     if (stepOutcome?.skipped) {
       return finish(
