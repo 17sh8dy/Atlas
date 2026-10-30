@@ -180,6 +180,15 @@ export function createFileIntelSkills(platform: Platform): Skill[] {
     async run(args) {
       const path = trimPath(args.path);
       if (!path) return { ok: false, error: 'Which document?' };
+      if (!/\.(pdf|docx)$/i.test(path)) {
+        const dir = await platform.pathInfo?.(path).then((i) => i.isDirectory).catch(() => false);
+        return {
+          ok: false,
+          error: dir
+            ? `${baseName(path)} is a folder. Use files.list to see what is inside it.`
+            : `${baseName(path)} is not a PDF or Word (.docx) file. Use files.readText to read a plain-text file.`,
+        };
+      }
       if (!platform.documentText) return { ok: false, error: "I can't read documents in this build." };
       try {
         const d = await platform.documentText(path);
@@ -339,7 +348,7 @@ export function createFileIntelSkills(platform: Platform): Skill[] {
     icon: '🧵',
     domain: 'files',
     description:
-      'Join two or more text files, in the order given, into ONE NEW file (a heading line before each part, unless told not to). It never overwrites a file, never changes the originals, and shows what it will join before it does.',
+      'Combine the CONTENTS of two or more text files into ONE NEW file (never for renaming — use files.rename; never for moving — use files.move). Joins them (a heading line before each part, unless told not to). It never overwrites a file, never changes the originals, and shows what it will join before it does.',
     needs: ['fs'],
     risk: 'confirm',
     confirmAs: (a) => `merge ${splitPaths(a.paths).length} text files into a new file`,

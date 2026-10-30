@@ -667,7 +667,7 @@ export function createCoreSkills(
     label: 'Rename',
     icon: '✏️',
     domain: 'files',
-    description: 'Rename a file or folder in place.',
+    description: 'Rename ONE file or folder in place (same location, new name). To combine files use files.mergeText; to put a file somewhere else use files.move.',
     needs: ['fs'],
     risk: 'confirm',
     params: {
@@ -751,12 +751,22 @@ export function createCoreSkills(
     label: 'Read a file',
     icon: '📖',
     domain: 'files',
-    description: 'Read the contents of a small plain-text file.',
+    description:
+      'Read the contents of ONE small plain-text or code file (.txt, .md, .json, .ts, …). Not for folders (use files.list) and not for PDF or Word documents (use files.readDocument).',
     needs: ['fs'],
     risk: 'safe',
-    params: { path: { type: 'string', required: true, description: 'full path of the text file' } },
+    params: { path: { type: 'string', required: true, description: 'full path of one text file (not a folder)' } },
     async run(args) {
       const path = String(args.path);
+      // A folder given to a file reader fails with a platform message the model cannot recover from.
+      // Say what it handed over and which tool does what it wanted.
+      const kind = await platform.pathInfo?.(path).catch(() => null);
+      if (kind?.isDirectory) {
+        return { ok: false, error: `${path} is a folder, not a file. Use files.list to see what is inside it, then read one file from it.` };
+      }
+      if (/\.(pdf|docx)$/i.test(path)) {
+        return { ok: false, error: `${basename(path)} is a PDF or Word document, not plain text. Use files.readDocument for it.` };
+      }
       try {
         const text = await platform.readTextFile!(path);
         return { ok: true, message: `📖 ${basename(path)}:\n\n${text}`, data: text };

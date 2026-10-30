@@ -68,3 +68,12 @@ test('a content-policy refusal is a refusal, not a decline', () => {
   assert.equal(classifyFailure('Refused.', { skipped: true }), 'refused');
   assert.equal(classifyFailure('Refused.'), 'refused');
 });
+
+describe('not-found recovery', () => {
+  test('treats a miss as one attempt, not proof of absence (B8)', () => {
+    const hint = recoveryFor('not-found').hint;
+    assert.match(hint, /does not prove/);
+    assert.match(hint, /another location/);
+    assert.equal(recoveryFor('not-found').action, 'try-alternative');
+  });
+});

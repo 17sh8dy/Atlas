@@ -185,3 +185,21 @@ data 43, updater 38, tokens 18. The eval's scripted/no-model tests run in CI-sty
 opt-in and was run manually (results above).
 
 **Not run: Rust tests (`cargo test`).** Not run: any stronger model, repeated live runs, a release dry-run.
+
+## Progress, 2026-10-30 session (local only)
+
+**Done**
+- **Tool-quality audit, first pass** (no model needed): `files.readText` refuses a folder (names `files.list`) and a
+  PDF/Word file (names `files.readDocument`); `files.readDocument` refuses a non-PDF/DOCX or a folder (names
+  `files.readText` / `files.list`); `files.rename` and `files.mergeText` descriptions now say what the other is for.
+  Covers the "folder read as a file", "readDocument for a .txt" and "merge for a rename" failures at the tool level.
+  Tests: `engine/test/file-tool-guards.test.ts` (7). Not yet re-run against the live model.
+- **B8** (search miss != absent): the `not-found` recovery hint now says a miss proves nothing, to list/try another
+  location, and to report "not found by these searches". Test in `core/test/failure.test.ts`.
+- **Rust tests run**: `cargo test` in `apps/desktop/src-tauri`: 575 passed, 0 failed, 40 ignored (incl. `authz_inventory`).
+
+**Verification**: engine 2,651 passed / 9 skipped, core 215 passed, typecheck 8/8, lint clean.
+
+**Still open**: B1-B7, B9-B11 unverified live; native tool calls; batched read-only calls; P3 Plan First and persistent
+task state; P4; P5; independent eval tasks; stronger-model runs; agent still off by default. No safety or permission
+behaviour was changed this session.

@@ -65,7 +65,7 @@ export const RECOVERY: Record<FailureKind, Recovery> = {
   'not-found': {
     action: 'try-alternative',
     automatic: true,
-    hint: 'The target was not found. Check the exact name or path with a read-only listing or search before trying again.',
+    hint: 'Not found by that attempt only. A search that finds nothing does not prove the thing is missing: list the folder, try a looser name or another location, then say "not found by these searches" rather than "does not exist".',
   },
   permission: {
     action: 'explain-access',
