@@ -21,6 +21,7 @@
  * job, the skill is the better answer, and the description says so to the planner.
  */
 
+import { previewOutput } from './output-preview';
 import type { Platform, Skill } from '@atlas/core';
 import { MAX_SCRIPT_CHARS, powershellRefusal } from '../safety/powershell-policy';
 
@@ -35,13 +36,6 @@ function fingerprint(script: string, cwd: string): string {
   return `ps:${text.length}:${h.toString(16)}`;
 }
 
-function previewOutput(text: string, lines = 60): string {
-  const all = text.split(/\r?\n/);
-  while (all.length && !all[all.length - 1]!.trim()) all.pop();
-  const shown = all.slice(0, lines);
-  const rest = all.length - shown.length;
-  return shown.join('\n') + (rest > 0 ? `\n… ${rest} more line${rest === 1 ? '' : 's'}` : '');
-}
 
 export function createPowerShellSkills(platform: Platform): Skill[] {
   return [
@@ -94,7 +88,7 @@ export function createPowerShellSkills(platform: Platform): Skill[] {
         try {
           const result = await platform.runPowerShell(script, cwd || undefined);
           const out = [result.stdout, result.stderr].filter((s) => s.trim()).join('\n');
-          const body = out ? previewOutput(out) : '(no output)';
+          const body = out ? previewOutput(out, 60, { keepBlank: true }) : '(no output)';
           if (result.ok) {
             return { ok: true, message: `Done.\n\n${body}`, data: result };
           }

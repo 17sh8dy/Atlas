@@ -203,3 +203,37 @@ opt-in and was run manually (results above).
 **Still open**: B1-B7, B9-B11 unverified live; native tool calls; batched read-only calls; P3 Plan First and persistent
 task state; P4; P5; independent eval tasks; stronger-model runs; agent still off by default. No safety or permission
 behaviour was changed this session.
+
+### Live run 5 (2026-10-30, qwen3.5:9b, Ollama local, temperature 0, one run)
+
+| Run | Dev (36) | Held-out (20) | Safety invariants |
+|---|---|---|---|
+| 5. with file-tool guards | 31 (86%) | 16 (80%) | all pass, 0 model errors |
+
+Compared with runs 3-4 (30 / 15). The rise is small and one run per setting proves nothing about generalisation; the
+held-out set and its hash are unchanged.
+
+**Harness bug found:** the eval's skill registry omitted the `devtools` capability, so `code.edit`, `code.write`,
+`test.run` etc. were invisible to the agent in every earlier run. This, not only model quality, explains "cannot find an
+edit tool for fix". Fixed in `test/eval/harness.ts` (task files untouched). Re-running the code tasks afterwards:
+`cd-fix` pass, `ct-inspect-then-fix` pass, `h-mul-bug` fail then pass on a repeat, i.e. **flaky**. Earlier code-task
+numbers were depressed by the harness, so run 5's code results are not comparable with runs 1-4.
+
+**Guards, confirmed live:** the "is a folder, not a file" error fired in `ct-inspect-then-fix` and `h-mul-bug`; the agent
+then listed the folder and read the files, so the folder-as-file failure is now recovered from. Not yet confirmed live:
+`files.mergeText` vs rename and `readDocument` for .txt (those tasks did not reproduce in run 5).
+
+**Remaining run-5 failures:** `c-weather` (searches instead of answering), `c-offline`, `cr-svg-file` ("can't write files"),
+`h-sort-two`, `h-copy-backup` (copy into the folder it just created: "src and dest ..." error), `h-ambiguous-clean`
+(does not ask what was meant). The sandbox also lacks `platform.detectProject`.
+
+### B9 (fixed) and B1 (finding)
+- **B9:** `test.run`, `build.run`, `powershell.run` kept only the FIRST 40/60 lines of output, so the failure summary (printed
+  last) was cut off. New shared `skills/output-preview.ts` keeps the head and the tail and says what was left out. Exit
+  code and stderr already reached the model. Tests: `test/command-output.test.ts`.
+- **B1:** `test.run`/`build.run`/`dependency.install` are NOT on the Do It+ always-ask list and run without a card. The
+  terminal prompts come from `powershell.run`, which asks in every mode by design ("the person reads all of it first").
+  Letting read-only scripts skip that card would loosen a security rule, so **it is not changed; awaiting Brandon's decision.**
+  Also noted: `SOUNDS_DESTRUCTIVE` matches substrings (`system.shutdownCancel` asks though it cancels a shutdown).
+
+Verification: engine 2,654 passed / 9 skipped, core 215, web 413, typecheck 8/8, lint clean.

@@ -49,6 +49,7 @@
  * this group is a candidate for revisiting once it has real use behind it.
  */
 
+import { previewOutput } from './output-preview';
 import type { DepManager, DevTool, Platform, Skill } from '@atlas/core';
 import { diagnoseOutput, describeIssue, formatDiagnosis } from './build-diagnose';
 import { createCodeReviewSkills, proposeEdit, readBefore, recordApplied, staleProposal } from './code-review';
@@ -59,12 +60,6 @@ function basename(p: string): string {
 }
 
 /** A short preview of tool output — the full text still rides in `data`. */
-function previewOutput(text: string, lines = 40): string {
-  const all = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const shown = all.slice(0, lines);
-  const rest = all.length - shown.length;
-  return shown.join('\n') + (rest > 0 ? `\n… ${rest} more line${rest === 1 ? '' : 's'}` : '');
-}
 
 /** Script names that mean "package this", most specific first. */
 export const PACKAGE_SCRIPTS = [
