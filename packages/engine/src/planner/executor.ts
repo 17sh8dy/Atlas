@@ -618,7 +618,7 @@ export class Executor {
           continue;
         }
 
-        if (preview.kind === 'proceed') {
+        if (preview.kind === 'proceed' || (preview.kind === 'ask' && preview.autoInDoItPlus === true && mode === 'doItPlus' && preview.fingerprint !== undefined)) {
           approvedPreview = preview.fingerprint;
         } else {
           const asked = this.phrasing.confirmPrompt(skill.description);

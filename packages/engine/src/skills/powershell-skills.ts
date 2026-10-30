@@ -23,6 +23,7 @@
 
 import { previewOutput } from './output-preview';
 import type { Platform, Skill } from '@atlas/core';
+import { isVerifiedReadOnly } from '../safety/powershell-readonly';
 import { MAX_SCRIPT_CHARS, powershellRefusal } from '../safety/powershell-policy';
 
 /** A short, stable fingerprint — enough to notice the script changed between card and run. */
@@ -73,6 +74,8 @@ export function createPowerShellSkills(platform: Platform): Skill[] {
           question: 'Run this PowerShell script?',
           detail: `${script.trim()}${cwd ? `\n\n(starting in ${cwd})` : ''}`,
           fingerprint: fingerprint(script, cwd),
+          // Only a script that the strict read-only parser accepts; Do It + alone honours it.
+          autoInDoItPlus: isVerifiedReadOnly(script),
         };
       },
       async run(args, ctx) {

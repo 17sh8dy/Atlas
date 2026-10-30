@@ -52,9 +52,15 @@ export const ALWAYS_ASK_IN_DO_IT_PLUS: ReadonlySet<string> = new Set([
   'powershell.run',
 ]);
 
-const SOUNDS_DESTRUCTIVE = /delete|remove|erase|wipe|format|uninstall|shutdown|kill|terminate|discard|purge/i;
+// A verb counts where a word starts: at the start of an id segment (`files.deleteAll`) or at a capital
+// (`storage.emptyAndPurge`), not in the middle of another word (`engine.searchSkills` is not "kill").
+const SOUNDS_DESTRUCTIVE = /(?:^|\.)(?:delete|remove|erase|wipe|format|uninstall|shutdown|kill|terminate|discard|purge)|(?:Delete|Remove|Erase|Wipe|Format|Uninstall|Shutdown|Kill|Terminate|Discard|Purge)/;
+
+/** Named like a destructive verb but only the opposite: these undo a pending destructive action. */
+const NOT_DESTRUCTIVE: ReadonlySet<string> = new Set(['system.shutdownCancel']);
 
 /** True when Do It + must still ask before running this skill. */
 export function asksEvenInDoItPlus(skill: Pick<Skill, 'id'>): boolean {
-  return ALWAYS_ASK_IN_DO_IT_PLUS.has(skill.id) || SOUNDS_DESTRUCTIVE.test(skill.id);
+  if (ALWAYS_ASK_IN_DO_IT_PLUS.has(skill.id)) return true;
+  return !NOT_DESTRUCTIVE.has(skill.id) && SOUNDS_DESTRUCTIVE.test(skill.id);
 }

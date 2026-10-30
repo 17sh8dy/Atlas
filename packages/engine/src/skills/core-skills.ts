@@ -198,6 +198,17 @@ function resolveSeveral(apps: AppEntry[], name: string): AppEntry[] | null {
   return resolved.length ? resolved : null;
 }
 
+/**
+ * A copy or move whose destination is the folder the item is already in. The platform's own error
+ * ("src and dest cannot be the same") says nothing a model can act on, so say what is wrong and the way out.
+ */
+function alreadyIn(path: string, destDir: string): string | null {
+  const norm = (p: string) => p.replace(/^[/\\]{2}[?][/\\]/, '').replace(/[/\\]+/g, '/').replace(/[/]+$/, '').toLowerCase();
+  const parent = norm(path).replace(/[/][^/]*$/, '');
+  if (!parent || parent !== norm(destDir)) return null;
+  return `${basename(path)} is already in ${destDir}, so the destination must be a different folder. Create the destination first with a full path ending in the new folder's name (files.createFolder), then use that path as destDir.`;
+}
+
 export function createCoreSkills(
   platform: Platform,
   memory: Memory,
@@ -655,6 +666,15 @@ export function createCoreSkills(
     },
     async run(args) {
       const path = String(args.path);
+      // "Created X" for a folder that was already there led a model to treat the parent as its new
+      // subfolder. Say what actually happened, and what to do if a NEW folder inside it was meant.
+      const existing = await platform.pathInfo?.(path).catch(() => null);
+      if (existing?.isDirectory) {
+        return {
+          ok: true,
+          message: `${basename(path)} already exists, so nothing was created. If you meant a NEW folder inside it, give the full path ending in the new folder's name.`,
+        };
+      }
       const ok = await platform.createFolder!(path);
       return ok
         ? { ok: true, message: `Created ${basename(path)}.` }
@@ -698,6 +718,8 @@ export function createCoreSkills(
     },
     async run(args) {
       const path = String(args.path);
+      const here = alreadyIn(path, String(args.destDir));
+      if (here) return { ok: false, error: here };
       const ok = await platform.movePath!(path, String(args.destDir));
       return ok
         ? { ok: true, message: `Moved ${basename(path)}.` }
@@ -719,6 +741,8 @@ export function createCoreSkills(
     },
     async run(args) {
       const path = String(args.path);
+      const here = alreadyIn(path, String(args.destDir));
+      if (here) return { ok: false, error: here };
       const ok = await platform.copyPath!(path, String(args.destDir));
       return ok
         ? { ok: true, message: `Copied ${basename(path)}.` }

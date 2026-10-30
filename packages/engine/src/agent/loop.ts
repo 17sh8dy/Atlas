@@ -500,7 +500,7 @@ export async function runAgentTask(
         ? [`  {"skill":"${FIND_VERB}","args":{"need":string}} — when none of the actions below fits, describe what you need in a few words and Atlas shows you more of what it can do.`]
         : []),
       ...(config.askUser && questions < MAX_QUESTIONS
-        ? [`  {"skill":"${ASK_VERB}","args":{"question":string,"options"?:string[]}} — only when the request is ambiguous in a way that changes the result, or needs something only the user knows.`]
+        ? [`  {"skill":"${ASK_VERB}","args":{"question":string,"options"?:string[]}} — ask instead of guessing when the goal refers to something you cannot identify ("it", "that", "those", "the file" with nothing in the goal or the recent context saying which), when two readings would do different things, or when it needs something only the user knows. Do not run a scan or change anything to find out what they meant.`]
         : []),
     ];
     const prompt = [

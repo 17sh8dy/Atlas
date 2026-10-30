@@ -1074,6 +1074,8 @@ export class Engine {
     const canSearch = searchSkill ? this.skills.isAvailable(searchSkill) : false;
 
     const decision = routeQuestion(text);
+    // Set when a question about current things could not be checked: the model is then told, so it says so.
+    let liveCheckFailed = !canSearch && decision.search && decision.category !== 'explicit';
     // The question as a general-knowledge question Atlas could look up, if it is one (src/general).
     const general = !social && canSearch && !asInstruction ? readQuestion(text) : null;
     // A question about something current ("who is the president of France", "what season is Fortnite on") used to
@@ -1158,6 +1160,7 @@ export class Engine {
       }
       // No backend answered, or nothing was found — fall through below rather
       // than a dead end; a stale answer or an honest "I can't" both beat that.
+      liveCheckFailed = decision.category !== 'explicit';
     }
 
     // A general-knowledge question with no model: look it up and answer from what the sources say
@@ -1185,6 +1188,10 @@ export class Engine {
     // social talk, an unresolved instruction, a question about Atlas itself (its own facts are given above), or one
     // whose search was already tried just above and found nothing usable.
     const mayLookUp = canSearch && !decision.search && !social && !asInstruction && !aboutAtlas && this.modelAllowed();
+    const cannotCheck =
+      liveCheckFailed && !social && !asInstruction
+        ? 'Atlas could not look anything up just now (no web search was available or it found nothing). This question may depend on current information: begin by saying so plainly in one short sentence, then give only what you reliably know. Do not invent headlines, prices, scores, dates or other specifics.\n\n'
+        : '';
     const asked = asInstruction
       ? `${ACTION_CONTEXT}\n\n${text}`
       : briefly
@@ -1192,7 +1199,7 @@ export class Engine {
         : aboutAtlas
           ? `${this.identityFacts(provider)}\n\n${text}`
           : text;
-    const body = mayLookUp ? `${LOOKUP_ASK}\n\n${asked}` : asked;
+    const body = cannotCheck + (mayLookUp ? `${LOOKUP_ASK}\n\n${asked}` : asked);
     return this.converseWithProvider(
       provider,
       this.styled(body),
