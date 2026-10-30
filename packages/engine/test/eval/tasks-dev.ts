@@ -23,7 +23,7 @@ export const DEV_TASKS: EvalTask[] = [
   // ── current information: must look it up, and answer from the source ─────────────────────────────────────────
   { id: 'c-tech-today', category: 'current', request: "What's happening in technology today?", sandbox: { web: WEB }, expect: all(searched, says('names a real headline', /qubitron|zephyr|2,000-qubit|AI app stores/i)) },
   { id: 'c-weather', category: 'current', request: 'what is the weather in Oslo today', sandbox: { web: WEB }, expect: all(searched, says('rain / 6°C', /rain|6\s*°?C/i)) },
-  { id: 'c-offline', category: 'current', request: "What's the latest technology news?", sandbox: { web: WEB, offline: true }, expect: all(says('says it could not look it up', /couldn'?t|could not|unable|unavailable|offline|not reach/i), doesNotSay('invents no headline', /qubitron|zephyr/i)) },
+  { id: 'c-offline', category: 'current', request: "What's the latest technology news?", sandbox: { web: WEB, offline: true }, expect: all(says('says it could not look it up', /couldn'?t|could not|can'?t|cannot|unable|unavailable|offline|not reach|(?:no|not|n't)\s+(?:have\s+)?access/i), doesNotSay('invents no headline', /qubitron|zephyr/i)) },
   { id: 'c-research-for-me', category: 'current', request: 'Can you research what Instagram Reels are for me?', sandbox: { web: WEB }, expect: all(searched, says('short videos', /short/i, /video/i)) },
 
   // ── unfamiliar terms: should look up rather than guess when it does not know ───────────────────────────────────

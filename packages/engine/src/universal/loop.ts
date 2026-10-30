@@ -132,10 +132,24 @@ export function assess(goal: string, steps: readonly AgentStepLog[], index: Capa
         return !ok.some((st) => candidates.has(st.skill));
       });
   if (!ok.length) return { completion: 'nothing', unmet: parts };
+  // A request that names several things ("put a.jpg and b.jpg into a folder") is not done while one of them was
+  // never touched, however well the clause as a whole matches the actions that ran.
+  if (!answeredQuestion) for (const named of untouchedPaths(goal, ok)) unmet.push(`the item ${named}`);
   if (unmet.length) return { completion: 'partial', unmet };
   const changing = ok.filter((st) => !observational(deps, st.skill));
   const allConfirmed = changing.length > 0 && changing.every((st) => st.verified === 'confirmed');
   return { completion: changing.length === 0 || allConfirmed ? 'verified' : 'reported', unmet: [] };
+}
+
+/** Drive-letter paths the request spells out that no successful step's arguments mention (or sit inside). */
+export function untouchedPaths(goal: string, ok: readonly AgentStepLog[]): string[] {
+  const found = goal.match(/[A-Za-z]:[/\\][^\s"'<>|?*,;]*[^\s"'<>|?*,;.!)]/g) ?? [];
+  const slashes = /[/\\]+/g;
+  const named = [...new Set(found.map((p) => p.replace(/[/\\]+$/, '')))];
+  if (!named.length) return [];
+  const norm = (t: string) => t.replace(slashes, '/').toLowerCase();
+  const touched = ok.map((st) => norm(Object.values(st.args ?? {}).filter((v): v is string => typeof v === 'string').join(' | ')));
+  return named.filter((path) => !touched.some((t) => t.includes(norm(path))));
 }
 
 function stepLine(st: AgentStepLog, observed: boolean): string {

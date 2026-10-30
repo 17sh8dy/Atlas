@@ -189,6 +189,8 @@ const BRIEF_ASK =
  */
 export const LOOKUP_ASK =
   'If a good answer needs facts you do not reliably know (an unfamiliar name, product, tool, command or term, or anything that may have changed recently), reply with only this line: LOOKUP: <a short web search query>. Otherwise answer directly.';
+/** A command that names nothing but a pronoun: "clean it up", "fix that", "delete those". */
+const BARE_REFERENCE = /^\s*(?:please\s+)?(?:[a-z]+)\s+(?:it|this|that|them|those|these)(?:\s+(?:up|out|off|away|now|again|please|for me))*\s*[.!]*$/i;
 const LOOKUP_REPLY = /^\s*LOOKUP:\s*(.+)/i;
 
 /** How long the previous task stays available to a follow-up, and how much of what it found is kept. */
@@ -676,6 +678,12 @@ export class Engine {
     // 3. Triage — questions are conversation, not planning. Skipping this is
     //    how assistants end up trying to "run" a question.
     const instruction = actionable && !this.isQuestion(raw);
+    // A model asked to plan "clean it up" will pick some tool and guess what "it" is. With nothing for the pronoun
+    // to mean, ask first (only when a model is in play; the no-model path is unchanged).
+    if (instruction && !previous && this.modelAllowed() && BARE_REFERENCE.test(understood)) {
+      io.say(`Which file, folder or thing do you mean by “${understood.trim().slice(0, 80)}”? Tell me and I will do it.`);
+      return { ok: false, mode: 'chat', error: 'needs-input' };
+    }
     if (instruction) {
       const proposed = await this.planWithAI(understood, signal);
       // A model's one-shot plan is held to the same standard as a rule's: a request with several jobs that came
@@ -881,6 +889,12 @@ export class Engine {
    * action the agent then takes is judged by that mode exactly as the same action typed by the person would be.
    */
   private async offerToSolve(text: string, ctx: SkillContext, io: EngineIO, signal: HaltSignal, local = false, context?: string): Promise<AskOutcome | null> {
+    // An instruction whose only object is a pronoun ("clean it up", "fix that") with nothing earlier for it to mean:
+    // ask what is meant. Starting the agent would make it guess, and a guess here can touch the wrong thing.
+    if (!context && !this.previousTask() && BARE_REFERENCE.test(text)) {
+      io.say(`Which file, folder or thing do you mean by “${text.trim().slice(0, 80)}”? Tell me and I will do it.`);
+      return { ok: false, mode: 'chat', error: 'needs-input' };
+    }
     if (!this.routing.universalAgent?.() || !this.modelAllowed() || !this.skills.get('agent.solve') || !this.skills.available().some((k) => k.id === 'agent.solve')) return null;
     // `local`: the request is about something on this PC (`aboutThisMachine`), which only the agent can look at.
     const decision = local ? { route: true, reason: 'about something on this PC' } : shouldRouteToAgent(text, this.index());

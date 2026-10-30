@@ -206,7 +206,7 @@ function alreadyIn(path: string, destDir: string): string | null {
   const norm = (p: string) => p.replace(/^[/\\]{2}[?][/\\]/, '').replace(/[/\\]+/g, '/').replace(/[/]+$/, '').toLowerCase();
   const parent = norm(path).replace(/[/][^/]*$/, '');
   if (!parent || parent !== norm(destDir)) return null;
-  return `${basename(path)} is already in ${destDir}, so the destination must be a different folder. Create the destination first with a full path ending in the new folder's name (files.createFolder), then use that path as destDir.`;
+  return `${basename(path)} is already in ${destDir}, so the destination must be a different folder. Create the destination first with a full path INSIDE it (for example ${destDir.replace(/[/\\]+$/, '')}\\backup, with files.createFolder), then use that path as destDir.`;
 }
 
 export function createCoreSkills(
@@ -672,7 +672,7 @@ export function createCoreSkills(
       if (existing?.isDirectory) {
         return {
           ok: true,
-          message: `${basename(path)} already exists, so nothing was created. If you meant a NEW folder inside it, give the full path ending in the new folder's name.`,
+          message: `${basename(path)} already exists, so nothing was created. If you meant a NEW folder inside it, give the full path ending in the new folder's name, inside this one (for example ${path.replace(/[/\\]+$/, '')}\\backup).`,
         };
       }
       const ok = await platform.createFolder!(path);
