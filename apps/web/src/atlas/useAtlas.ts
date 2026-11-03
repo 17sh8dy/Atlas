@@ -91,6 +91,7 @@ import {
   createProbeRunner,
   TaskKernel,
   TaskStore,
+  AgentRunStore,
   createTaskSkills,
   ClipboardHistory,
   ReminderScheduler,
@@ -512,6 +513,8 @@ export function useAtlas(
   // Tasks: the books are shared across engine rebuilds (the store), and the kernel currently
   // running work is reachable for Cancel through a ref, like the engine itself.
   const taskStore = useMemo(() => new TaskStore(storage), [storage]);
+  // 2.10 Phase 3: where an interrupted agent task is kept (scrubbed; expires) so "resume my task" can pick it up.
+  const agentRunStore = useMemo(() => new AgentRunStore(storage), [storage]);
   const taskKernelRef = useRef<TaskKernel | null>(null);
   const taskHandle = useMemo(
     () => ({
@@ -916,6 +919,9 @@ export function useAtlas(
         skills,
         intelligence,
         phrasing,
+        runStore: agentRunStore,
+        // Plan First: explore read-only, then ONE plan card; the task kernel runs only the approved plan and saves progress.
+        runPlan: (plan, runCtx) => taskKernel.run(plan, runCtx as unknown as EngineIO),
         getExecutionMode: () => executionModeRef.current,
         isEnabled: () => universalAgentRef.current,
         verify: createProbeRunner(platform),
@@ -937,7 +943,8 @@ export function useAtlas(
       getExecutionMode: () => executionModeRef.current,
       isPreapproved,
       probes: createProbeRunner(platform),
-      routing: { cloudPlanning: () => cloudPlanningRef.current, universalAgent: () => universalAgentRef.current },
+      agentRuns: agentRunStore,
+      routing: { cloudPlanning: () => cloudPlanningRef.current, universalAgent: () => universalAgentRef.current, planFirstExplores: () => true },
       // Built-in knowledge about Nova and Atlas (signed pack, verified natively). Desktop only: it needs the native side.
       ...(platform.id === 'tauri' ? { knowledge: createKnowledgeDeps({ capabilityCount: () => skills.available().length }) } : {}),
     });
@@ -962,6 +969,7 @@ export function useAtlas(
     working,
     isPreapproved,
     taskStore,
+    agentRunStore,
   ]);
 
   // Episodic memory doesn't touch the ask/io path at all — it just listens.

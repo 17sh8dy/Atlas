@@ -96,6 +96,11 @@ export interface TaskPlan {
    * depended on the failed one and lets unrelated steps run; for read-only recipes.
    */
   onFailure?: 'stop' | 'continue-independent';
+  /**
+   * What Atlas found out while preparing the plan and what it could not (2.10 Plan First exploration). Shown with the
+   * plan card so the person approves a plan together with its assumptions. A few lines, already scrubbed.
+   */
+  briefing?: string;
 }
 
 export interface TaskStep extends TaskStepSpec {
@@ -128,6 +133,8 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   steps: TaskStep[];
+  /** Copied from the plan: shown on the approval card, kept so a resumed task shows the same assumptions. */
+  briefing?: string;
 }
 
 export const FINISHED_TASK_STATUSES: readonly TaskStatus[] = ['done', 'partial', 'failed', 'cancelled'];

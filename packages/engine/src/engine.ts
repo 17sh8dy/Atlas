@@ -72,6 +72,7 @@ import { routeQuestion, type ResearchCategory } from './web/router';
 import { readQuestion, type QuestionShape } from './general/shape';
 import { SKETCH_NOTE, SKETCH_NO_MODEL, SKETCH_NO_PHOTOS, extractSvg, readSketchRequest, sanitizeSvg, sketchPrompt, sketchRetryPrompt, type SketchRequest } from './general/sketch';
 import { answerGeneral, nothingFoundText } from './general/answer';
+import { describeRun, type AgentRunStore } from './agent/run-state';
 import { rewriteQuery } from './web/query';
 import { resultRows } from './skills/web-search-skills';
 import { gatherEvidence } from './web/pipeline';
@@ -261,6 +262,11 @@ export interface EngineOptions {
    * before any model or web search is needed. Absent means that tier does not exist and nothing changes.
    */
   knowledge?: KnowledgeDeps;
+  /**
+   * Where interrupted agent tasks are kept (agent/run-state.ts). When present, "resume my task" picks the latest one
+   * up again. Absent: that phrase means nothing special and every request behaves exactly as before.
+   */
+  agentRuns?: AgentRunStore;
   routing?: {
     cloudPlanning?: () => boolean;
     /**
@@ -268,8 +274,17 @@ export interface EngineOptions {
      * Read at the moment of the request, so flipping the switch takes effect on the next sentence.
      */
     universalAgent?: () => boolean;
+    /**
+     * Whether the agent skill explores read-only and then presents ONE plan in Plan First (it was given a plan runner).
+     * When true, Plan First does not ask "Work this out step by step?" first: exploring only reads, and the plan card
+     * that follows is the approval. Absent: the old card is shown, as before.
+     */
+    planFirstExplores?: () => boolean;
   };
 }
+
+/** "resume my task", "continue where you left off", "pick up the interrupted job". */
+const RESUME_TASK = /^\s*(?:please\s+)?(?:(?:resume|continue|carry\s+on\s+with|pick\s+up|finish)\s+(?:my\s+|the\s+|that\s+)?(?:last\s+|previous\s+|interrupted\s+|unfinished\s+|stopped\s+)?(?:task|job)|(?:continue|carry\s+on|pick\s+up)\s+where\s+(?:you|we)\s+(?:left\s+off|stopped))\s*[.!?]*\s*$/i;
 
 export class Engine {
   readonly skills: SkillRegistry;
@@ -281,6 +296,7 @@ export class Engine {
   private readonly routing: NonNullable<EngineOptions['routing']>;
   private readonly intelligence?: IntelligenceRegistry;
   private readonly knowledge?: KnowledgeDeps;
+  private readonly agentRuns?: AgentRunStore;
   private readonly threshold: number;
   private readonly working: WorkingMemory;
   /**
@@ -324,6 +340,7 @@ export class Engine {
     this.bus = options.bus ?? new Bus();
     this.intelligence = options.intelligence;
     this.knowledge = options.knowledge;
+    this.agentRuns = options.agentRuns;
     this.threshold = options.confidenceThreshold ?? 0.5;
     this.working = options.working ?? new WorkingMemory();
     this.phrasing = createPhrasing(options.voice);
@@ -524,6 +541,10 @@ export class Engine {
       io.say(said);
       return { ok: false, mode: 'chat', error: 'no-release-info' };
     }
+
+    // 0z. (2.10 Phase 3) "resume my task": pick an interrupted agent task up where it stopped. Only when a run store
+    //     is configured; otherwise this phrase is left to the rules as before.
+    if (this.agentRuns && RESUME_TASK.test(raw)) return this.resumeAgentTask(io, ctx, signal);
 
     // 1. Grammar — the fast path. Parsing is pure: it reads the text and
     //    builds a plan object, and nothing runs until the executor is handed
@@ -920,7 +941,8 @@ export class Engine {
     // mode like a typed request, and Stop / F8 end it. Plan First and Confirm Actions still ask before starting, as
     // those modes promise to show the person what is about to happen.
     const mode = this.getExecutionMode();
-    if (mode === 'planFirst' || mode === 'confirmActions') {
+    const exploresFirst = mode === 'planFirst' && this.routing.planFirstExplores?.() === true;
+    if (!exploresFirst && (mode === 'planFirst' || mode === 'confirmActions')) {
       const yes = await ctx.confirm(
         '🧩 Work this out step by step?',
         `I don't have a ready-made way to do this:\n“${text.trim().slice(0, 300)}”\n\nI can work it out one step at a time from what I can do. Anything that changes something asks you first.`,
@@ -935,6 +957,40 @@ export class Engine {
     const outcome = await this.executor.run(plan, ctx, { ...this.executorOptions(signal), approvedStep: (st) => st.skill === 'agent.solve' });
     this.bus.emit('engine:done', { mode: 'command', plan, outcome });
     this.rememberTask(text, plan, outcome);
+    if (outcome.halted) throw new HaltedError();
+    return { ok: outcome.ok, mode: 'command', plan, outcome };
+  }
+
+  /**
+   * Picks up the most recent interrupted agent task. The card says what already happened and that nothing is carried
+   * over as permission: every remaining step is judged by the mode selected now, like a typed request. A "no" ends it
+   * there (the task stays resumable until it expires).
+   */
+  private async resumeAgentTask(io: EngineIO, ctx: SkillContext, signal: HaltSignal): Promise<AskOutcome> {
+    const run = await this.agentRuns!.resumable();
+    if (!run) {
+      io.say('There is no interrupted task to pick up. If one was stopped more than a week ago, it has expired.');
+      return { ok: false, mode: 'chat', error: 'nothing-to-resume' };
+    }
+    const agent = this.skills.get('agent.solve');
+    if (!agent || !this.skills.isAvailable(agent)) {
+      io.say('Picking a task up again needs the step-by-step agent, which is not available right now.');
+      return { ok: false, mode: 'chat', error: 'agent-unavailable' };
+    }
+    const mode = this.getExecutionMode();
+    const yes = await ctx.confirm(
+      '▶️ Pick this task up where it stopped?',
+      `${describeRun(run)}.
+
+What it did before stays as it is; Atlas will not repeat what already worked. Nothing is pre-approved from last time: from here on every step is judged by the mode you have selected now (${mode === 'doItPlus' ? 'Do It +' : mode === 'planFirst' ? 'Plan First' : mode === 'confirmActions' ? 'Confirm Actions' : 'Do It?'}), and deleting, installing and similar steps still ask.`,
+    );
+    if (!yes) {
+      io.say('Okay, I left it as it is. You can say “resume my task” again later.');
+      return { ok: false, mode: 'chat', error: 'declined' };
+    }
+    const plan: Plan = { source: 'ai', intent: 'agent-resume', steps: [{ skill: 'agent.solve', args: { goal: run.goal, resume: run.id } }], confidence: 0.9 };
+    const outcome = await this.executor.run(plan, ctx, { ...this.executorOptions(signal), approvedStep: (st) => st.skill === 'agent.solve' });
+    this.bus.emit('engine:done', { mode: 'command', plan, outcome });
     if (outcome.halted) throw new HaltedError();
     return { ok: outcome.ok, mode: 'command', plan, outcome };
   }

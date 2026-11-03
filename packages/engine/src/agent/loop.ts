@@ -74,6 +74,7 @@ import { USE_RULES } from '../safety/use-rules';
 import { HaltedError, classifyFailure, recoveryFor, untilHalted } from '@atlas/core';
 import type { HaltSignal } from '@atlas/core';
 import { parseToolCall } from './tool-call';
+import { hashSignature } from './run-state';
 import { UNTRUSTED_RULE, fenceUntrusted, scanInjection, taintFrom, taintedBy } from '../web/untrusted';
 import { TaskState, renderSpec, type ProjectSpec } from '../devagent/spec';
 import type { AgentScale } from './scale';
@@ -102,7 +103,16 @@ export type AgentStopReason =
   | 'declined'
   | 'halted'
   /** The model needed something only the person can say, and the question was asked (or could not be). */
-  | 'needs-input';
+  | 'needs-input'
+  /** Plan First exploration ended in a validated plan, which has NOT been run: it is waiting for approval. */
+  | 'planned';
+
+/** What exploration produced: steps that passed the same validation as any plan, plus what is still unknown. */
+export interface ProposedPlan {
+  summary: string;
+  steps: Array<{ skill: string; args: SkillArgs; why: string }>;
+  unknowns: string[];
+}
 
 export interface AgentTaskReport {
   ok: boolean;
@@ -122,10 +132,40 @@ export interface AgentTaskReport {
   changed: string[];
   /** Actions refused because their arguments came from instruction-like text in a tool's output. */
   refused: string[];
+  /** Set when `stoppedBecause` is `planned`: the plan, not yet run. */
+  plan?: ProposedPlan;
+}
+
+/**
+ * What a resumed task starts from (built from a stored, scrubbed record: `run-state.ts`). Everything here is old
+ * information: the loop shows it to the model as such and never treats it as permission.
+ */
+export interface AgentRunSeed {
+  steps: AgentStepLog[];
+  /** Per earlier step, the hash of its real arguments, whether it worked and whether repeating it is harmless. */
+  sigs: Array<{ sig: string; ok: boolean; safeToRepeat: boolean; skill: string }>;
+  changed: string[];
+  notes: string[];
+  /** A step that was handed to the executor and never answered. */
+  inFlight?: { skill: string; args: Record<string, string | number | boolean>; sig: string; safeToRepeat: boolean };
+}
+
+/**
+ * Reports a task's progress as it happens, so it can be saved, and carries the seed when resuming. All optional and
+ * all one-way: nothing the hooks do can change what the loop does next except the seed at the very start.
+ */
+export interface AgentRunHooks {
+  resume?: AgentRunSeed;
+  step?(step: AgentStepLog, meta: { sig: string; safeToRepeat: boolean; changed?: string }): void;
+  inFlight?(a: { skill: string; args: SkillArgs; sig: string; safeToRepeat: boolean } | null): void;
+  note?(text: string): void;
+  end?(e: { reason: AgentStopReason; ok: boolean }): void;
 }
 
 export interface AgentDeps {
   skills: SkillRegistry;
+  /** Progress reporting and resume (see `run-state.ts`). Absent: the task lives and dies in memory, as before. */
+  run?: AgentRunHooks;
   intelligence?: IntelligenceRegistry;
   executor: Executor;
   getExecutionMode: () => ExecutionMode;
@@ -244,6 +284,12 @@ export interface AgentTaskConfig {
   askUser?: boolean;
   /** One line telling the model what the current mode lets it do without asking, so it does not ask first. */
   permissions?: string;
+  /**
+   * Plan First exploration: the model may END the task with `propose_plan` instead of acting. The plan is validated
+   * all-or-nothing (known skill, valid arguments, nothing tainted or ungrounded) and returned UNRUN. `allow` says which
+   * skills a plan may contain, which is wider than what exploration itself may run (reads only).
+   */
+  proposePlan?: { allow(skillId: string): boolean };
 }
 
 /** How many times one task may ask for more tools, so a model cannot spend its budget browsing. */
@@ -252,6 +298,9 @@ const MAX_DISCOVERIES = 4;
 const MAX_QUESTIONS = 2;
 export const FIND_VERB = 'find_capabilities';
 export const ASK_VERB = 'ask_user';
+export const PLAN_VERB = 'propose_plan';
+const MAX_PLAN_TRIES = 3;
+const MAX_PLAN_STEPS = 12;
 
 const DEFAULT_HISTORY_CHARS = 7000;
 /** The newest entries are kept in full; older ones are squeezed to a line each. */
@@ -436,17 +485,23 @@ export async function runAgentTask(
     return { verified: true };
   };
 
-  const halted = (): AgentTaskReport => ({
-    ok: false,
-    message: '',
-    steps,
-    iterations: steps.length,
-    stoppedBecause: 'halted',
-    ...verification(),
-    ...base(),
-  });
+  const halted = (): AgentTaskReport => {
+    deps.run?.end?.({ reason: 'halted', ok: false });
+    return {
+      ok: false,
+      message: '',
+      steps,
+      iterations: steps.length,
+      stoppedBecause: 'halted',
+      ...verification(),
+      ...base(),
+    };
+  };
 
-  const finish = (ok: boolean, message: string, reason: AgentStopReason): AgentTaskReport => {
+  const finish = (ok: boolean, message: string, reason: AgentStopReason, plan?: ProposedPlan): AgentTaskReport => {
+    deps.run?.end?.({ reason, ok });
+    // A plan is shown by whoever asked for it (as one card), not narrated here.
+    if (reason === 'planned') return { ok, message, steps, iterations: steps.length, stoppedBecause: reason, ...(plan ? { plan } : {}), ...base() };
     const v = verification();
     // A task that changed the project and never saw it work is not reported as a success.
     let text = config.frame ? config.frame({ message, steps, reason, ok, goal }) : message;
@@ -484,6 +539,49 @@ export async function runAgentTask(
   const written = new Map<string, string>();
   let discoveries = 0;
   let questions = 0;
+  let planTries = 0;
+
+  // ── resuming (Phase 3) ────────────────────────────────────────────────────────────────────────────────
+  // What happened before the interruption is put back as HISTORY, labelled old, and as the loop's own books. It is
+  // never permission: every action from here on goes through the executor under the mode selected now.
+  /** Actions that already worked before the interruption, by hash of their real arguments (changes only). */
+  const alreadyDone = new Set<string>();
+  /** An action that may or may not have happened when the task stopped; not safe to just run again. */
+  const uncertain = new Set<string>();
+  /** Each such action is held back ONCE with an explanation; a model that still wants it afterwards may have it. */
+  const heldBack = new Set<string>();
+  const seed = deps.run?.resume;
+  if (seed) {
+    steps.push(...seed.steps);
+    changed.push(...seed.changed);
+    if (changed.length) state.changed(); // so the "was it checked afterwards?" rule applies again, from scratch
+    history.push({
+      full: '(This task was interrupted and is being picked up again. Everything listed as "Earlier" happened BEFORE the interruption, possibly a while ago: files and programs may have changed since, so read what matters again before relying on it. Do not repeat what already worked; carry on from where it stopped.)',
+      compact: '(resumed after an interruption)',
+    });
+    seed.steps.forEach((st, n) => {
+      const text = st.summary;
+      history.push({
+        full: `Earlier — ${st.ok ? 'Ran' : 'Failed'} ${st.skill}(${JSON.stringify(st.args)}): ${fenceUntrusted(st.skill, text)}${st.verified === 'confirmed' ? ' [Atlas read it back and confirmed it at the time]' : ''}`,
+        compact: `Earlier ${st.ok ? 'ran' : 'failed'} ${st.skill}: ${truncate(text.replace(/\s+/g, ' '), 80)}`,
+      });
+      if (scanInjection(text).length) for (const t of taintFrom(text)) taint.add(t);
+      const meta = seed.sigs[n];
+      if (meta?.ok && WRITES.test(st.skill)) alreadyDone.add(meta.sig);
+    });
+    for (const note of seed.notes) history.push({ full: `Earlier — ${note}`, compact: `Earlier note: ${truncate(note, 80)}` });
+    if (seed.inFlight) {
+      if (seed.inFlight.safeToRepeat) {
+        history.push({ full: `(When it stopped, ${seed.inFlight.skill} was running. It only reads, so running it again is harmless.)`, compact: `(${seed.inFlight.skill} was running)` });
+      } else {
+        uncertain.add(seed.inFlight.sig);
+        history.push({
+          full: `(When it stopped, ${seed.inFlight.skill}(${JSON.stringify(seed.inFlight.args)}) was RUNNING. It may or may not have happened. Read the machine to find out (list or read what it would have changed) BEFORE doing it again; if it already happened, move on.)`,
+          compact: `(${seed.inFlight.skill} may or may not have happened)`,
+        });
+      }
+    }
+  }
 
   for (let i = 0; i < config.maxIterations; i++) {
     if (signal?.aborted) return halted();
@@ -498,6 +596,9 @@ export async function runAgentTask(
     const verbs = [
       ...(config.discover && discoveries < MAX_DISCOVERIES
         ? [`  {"skill":"${FIND_VERB}","args":{"need":string}} — when none of the actions below fits, describe what you need in a few words and Atlas shows you more of what it can do.`]
+        : []),
+      ...(config.proposePlan && planTries < MAX_PLAN_TRIES
+        ? [`  {"skill":"${PLAN_VERB}","args":{"summary":string,"steps":[{"skill":string,"args":object,"why":string}],"unknowns"?:string[]}} — when you understand the job well enough, END here with the plan: the exact actions, in order, with real arguments you have verified by reading. Nothing in the plan runs until the user approves it. List in "unknowns" anything you could not find out or are assuming. If something blocking is missing, use ${ASK_VERB} instead of planning around a guess.`]
         : []),
       ...(config.askUser && questions < MAX_QUESTIONS
         ? [`  {"skill":"${ASK_VERB}","args":{"question":string,"options"?:string[]}} — ask instead of guessing when the goal refers to something you cannot identify ("it", "that", "those", "the file" with nothing in the goal or the recent context saying which), when two readings would do different things, or when it needs something only the user knows. Do not run a scan or change anything to find out what they meant.`]
@@ -642,7 +743,53 @@ export async function runAgentTask(
         answer.kind === 'text' ? answer.text : answer.kind === 'choice' ? (options[Number(answer.id.slice(1))] ?? '') : '';
       if (!said.trim()) return finish(steps.some((s) => s.ok), `I stopped here: I needed an answer to “${question}”.`, 'needs-input');
       history.push({ full: `You asked the user: “${question}”. They answered: “${said.slice(0, 300)}”. Carry on with that.`, compact: `(asked the user; answer: ${said.slice(0, 60)})` });
+      deps.run?.note?.(`Asked “${question.slice(0, 120)}” — the user answered “${said.slice(0, 120)}”.`);
       continue;
+    }
+    if (skillId === PLAN_VERB && config.proposePlan && planTries < MAX_PLAN_TRIES) {
+      planTries += 1;
+      unusableStreak = 0;
+      const a = (action.args ?? {}) as { summary?: unknown; steps?: unknown; unknowns?: unknown };
+      const rawSteps = Array.isArray(a.steps) ? a.steps : [];
+      const problems: string[] = [];
+      const good: ProposedPlan['steps'] = [];
+      if (!rawSteps.length) problems.push('"steps" must list at least one step');
+      if (rawSteps.length > MAX_PLAN_STEPS) problems.push(`a plan may have at most ${MAX_PLAN_STEPS} steps`);
+      rawSteps.slice(0, MAX_PLAN_STEPS).forEach((entry, n) => {
+        const st = (entry ?? {}) as { skill?: unknown; args?: unknown; why?: unknown };
+        const id = typeof st.skill === 'string' ? st.skill : '';
+        if (!id || !deps.skills.get(id) || !config.proposePlan!.allow(id)) {
+          problems.push(`step ${n + 1}: "${id || '?'}" is not an action a plan may use`);
+          return;
+        }
+        const checked = deps.skills.validate(id, (st.args && typeof st.args === 'object' ? st.args : {}) as SkillArgs);
+        if (!checked.ok) {
+          problems.push(`step ${n + 1} (${id}): ${checked.error}`);
+          return;
+        }
+        const tainted = taintedBy(checked.args, [...taint].filter((t) => !goalLower.includes(t)));
+        if (tainted) {
+          refused.push(`${id}: ${tainted}`);
+          problems.push(`step ${n + 1} (${id}): its arguments contain “${truncate(tainted, 60)}”, which came from text in a tool's output that looked like instructions, not from the user's goal`);
+          return;
+        }
+        const vetted = config.vet?.(id, checked.args, goal);
+        if (vetted) {
+          problems.push(`step ${n + 1} (${id}): ${vetted}`);
+          return;
+        }
+        good.push({ skill: id, args: checked.args, why: typeof st.why === 'string' ? truncate(st.why.replace(/\s+/g, ' ').trim(), 160) : '' });
+      });
+      if (problems.length || !good.length) {
+        history.push({
+          full: `(Your plan was not accepted: ${problems.join('; ')}. Fix exactly these and send ${PLAN_VERB} again, or finish and say what blocks it.)`,
+          compact: '(plan rejected)',
+        });
+        continue;
+      }
+      const unknowns = Array.isArray(a.unknowns) ? a.unknowns.map((x) => truncate(String(x).replace(/\s+/g, ' ').trim(), 160)).filter(Boolean).slice(0, 5) : [];
+      const summary = truncate(String(a.summary ?? '').replace(/\s+/g, ' ').trim(), 300) || truncate(goal, 200);
+      return finish(true, summary, 'planned', { summary, steps: good, unknowns });
     }
     if (!config.allow(skillId, domain)) {
       deps.trace?.({ step: i, note: 'not offered' });
@@ -690,6 +837,18 @@ export async function runAgentTask(
 
     unusableStreak = 0;
     const signature = signatureOf(skillId, check.args);
+    const sigHash = hashSignature(signature);
+    // After a resume: an action that already worked, or that may have happened, is not run again on the spot. The model
+    // is told once and decides with that in mind (it may still insist; the executor then judges it like any step).
+    if (!heldBack.has(sigHash) && (alreadyDone.has(sigHash) || uncertain.has(sigHash))) {
+      heldBack.add(sigHash);
+      const text = alreadyDone.has(sigHash)
+        ? `(${skillId} with exactly those arguments already worked before the interruption — it was not run again. Check the result by reading it if you need to, then move on to the next part. If you really need it repeated, send it again.)`
+        : `(${skillId} with those arguments was running when the task stopped and may already have happened. It was not run again. Read the machine to see whether it did, then continue. If it did not, send it again.)`;
+      history.push({ full: text, compact: `(${skillId}: held back after resume)` });
+      deps.run?.note?.(`held back ${skillId}: already done or uncertain after the interruption`);
+      continue;
+    }
     if (failed.has(signature)) {
       return finish(
         steps.some((s) => s.ok),
@@ -709,6 +868,11 @@ export async function runAgentTask(
     // Shown in the activity panel under the task, so the person can follow (and stop) what the agent is doing.
     const label = deps.skills.get(skillId)?.label ?? skillId;
     const shown = ctx.activity?.step(label, describeChange(skillId, check.args).slice(skillId.length).trim() || undefined);
+    // Written down BEFORE it is handed over (the task kernel's rule): if Atlas is cut off during this step, recovery
+    // knows which step was in flight and whether repeating it could do something new.
+    const stepSkill = deps.skills.get(skillId);
+    const safeToRepeat = (stepSkill?.riskFor?.(check.args) ?? stepSkill?.risk ?? 'confirm') === 'safe';
+    deps.run?.inFlight?.({ skill: skillId, args: check.args, sig: sigHash, safeToRepeat });
     const outcome = await deps.executor.run(plan, ctx, { mode: deps.getExecutionMode(), signal, verify: deps.verify, isPreapproved: deps.isPreapproved });
     if (outcome.halted) {
       shown?.failed('stopped');
@@ -729,7 +893,9 @@ export async function runAgentTask(
     const ok = Boolean(stepOutcome?.ok);
     const resultText = observationText(stepOutcome, ok);
     const summary = truncate(resultText, 300);
-    steps.push({ skill: skillId, args: check.args, ok, summary, ...(stepOutcome?.verified ? { verified: stepOutcome.verified, evidence: stepOutcome.evidence } : {}) });
+    const logged: AgentStepLog = { skill: skillId, args: check.args, ok, summary, ...(stepOutcome?.verified ? { verified: stepOutcome.verified, evidence: stepOutcome.evidence } : {}) };
+    steps.push(logged);
+    deps.run?.step?.(logged, { sig: sigHash, safeToRepeat, ...(ok && WRITES.test(skillId) ? { changed: describeChange(skillId, check.args) } : {}) });
 
     // What changed, and what vouches for it — from the executor's result, not from the model's description.
     if (ok && WRITES.test(skillId)) {

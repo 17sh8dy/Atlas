@@ -112,6 +112,8 @@ export interface RunOptions {
   model: ModelKind;
   mode?: ExecutionMode;
   universalAgent?: boolean;
+  /** Phase 3: where interrupted agent tasks are kept; passed to the agent skill AND the engine, as the app does. */
+  agentRuns?: import('../../src/agent/run-state').AgentRunStore;
 }
 
 /** One task, start to finish. Several requests in `request` are asked in order to the SAME engine (follow-ups). */
@@ -145,7 +147,7 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
   const intelligence = registryOf(provider);
   const mode = opts.mode ?? 'doIt';
   const agentOn = opts.universalAgent ?? true;
-  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn }));
+  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}) }));
 
   const engine = new Engine({
     skills,
@@ -154,6 +156,7 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
     intelligence,
     getExecutionMode: () => mode,
     routing: { universalAgent: () => agentOn },
+    ...(opts.agentRuns ? { agentRuns: opts.agentRuns } : {}),
   });
 
   const said: string[] = [];

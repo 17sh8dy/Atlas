@@ -27,6 +27,7 @@ import type { ExecutionMode, Skill, SkillContext } from '@atlas/core';
 import { FIND_VERB, runAgentTask, type AgentDeps, type AgentStepLog, type AgentStopReason, type AgentTaskReport } from '../agent/loop';
 import { CapabilityIndex } from '../capabilities';
 import { chainClauses } from './router';
+import { asksEvenInDoItPlus } from '../safety/dangerous';
 
 /** Enough for a real multi-step job, few enough to end a task that is going nowhere. */
 export const MAX_UNIVERSAL_ITERATIONS = 14;
@@ -265,12 +266,16 @@ export function permissionsFor(mode: ExecutionMode): string {
   }
 }
 
+/** What the model is told while exploring for Plan First (the executor's rules are unchanged and still enforced). */
+export const EXPLORE_PERMISSIONS =
+  'Plan First, exploration: you may only LOOK (reading, listing, searching, checking) and you cannot change anything yet. Find out what you need: real paths, names, what exists, what is installed. Then END the task with propose_plan, listing the exact actions in order with arguments you have verified. Nothing in the plan runs until the user approves it. Say in "unknowns" what you could not find out; if something blocking is missing, ask with ask_user instead.';
+
 export async function runUniversalTask(
   goal: string,
   deps: AgentDeps,
   ctx: SkillContext,
   /** `context`: Atlas's record of the previous request, for a follow-up ("fix that"). Shown every step, never part of the goal. */
-  extra: { context?: string } = {},
+  extra: { context?: string; explore?: boolean } = {},
 ): Promise<AgentTaskReport> {
   const index = new CapabilityIndex(deps.skills);
   /** Everything that has been offered so far in this task (an earlier step's tool may be wanted again). */
@@ -278,6 +283,10 @@ export async function runUniversalTask(
   const shelf = shelfFor(goal, deps);
   // A bigger model gets a longer job (agent/scale.ts); with no size known, the long-standing default.
   const maxIterations = Math.max(MAX_UNIVERSAL_ITERATIONS, deps.scale?.maxIterations ?? 0);
+  // Plan First exploration: the task may only LOOK (verified read-only actions), then must end with a plan. Whether a
+  // skill merely looks is judged from its declared risk and the dangerous set, never from the model's description.
+  const explore = extra.explore === true;
+  const mayRun = (id: string): boolean => !explore || (observational(deps, id) && !asksEvenInDoItPlus({ id }));
 
   return runAgentTask(
     goal,
@@ -285,7 +294,8 @@ export async function runUniversalTask(
       role: 'general task agent',
       maxIterations,
       maxFailures: Math.max(MAX_FAILED_ACTIONS, Math.floor(maxIterations / 3)),
-      permissions: permissionsFor(deps.getExecutionMode()),
+      permissions: explore ? EXPLORE_PERMISSIONS : permissionsFor(deps.getExecutionMode()),
+      ...(explore ? { proposePlan: { allow: (id: string) => !DENY.has(id) && Boolean(deps.skills.get(id)) } } : {}),
       askUser: true,
       discover: (need) => {
         const lines: string[] = [];
@@ -298,13 +308,15 @@ export async function runUniversalTask(
       },
       verifyProjectChanges: false,
       context: extra.context ? { 'Earlier in this conversation': extra.context } : {},
-      allow: (skillId) => offered.has(skillId) && !DENY.has(skillId),
+      allow: (skillId) => offered.has(skillId) && !DENY.has(skillId) && mayRun(skillId),
       vet: (skillId, args, g) => vetDestructive(deps.skills.get(skillId), args, g),
       // "Done" is checked against the executor's record. Up to twice the model is sent back to do the missing part
       // or to say what blocks it; the report then states what is and is not done whatever it answers.
       dynamicContext: (view) => progressFor(goal, view?.steps ?? [], index, deps),
       hintFor: (skillId, _text, ok) => adviceFor(skillId, ok),
       challengeDone: ({ goal: g, steps }) => {
+        // Exploring changes nothing by design, so "nothing that ran covers the request" would be true and useless.
+        if (explore) return null;
         const a = assess(g, steps, index, deps);
         if (!a.unmet.length) return jobChallenge(g, steps);
         // Point at the offered action that fits the first missing part, with the arguments it takes: a small model

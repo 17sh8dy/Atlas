@@ -6,14 +6,41 @@
  * registered, visible to the capability index, and every step it takes goes through the same executor and approvals.
  */
 
-import type { ExecutionMode, IntelligenceRegistry, Skill } from '@atlas/core';
+import type { ExecutionMode, IntelligenceRegistry, Skill, SkillContext, Task, TaskPlan } from '@atlas/core';
 import type { SkillRegistry } from './registry';
 import { Executor } from '../planner/executor';
 import { createPhrasing, type Phrasing } from '../phrasing';
 import { runUniversalTask } from '../universal/loop';
-import type { AgentDeps } from '../agent/loop';
+import type { AgentDeps, AgentRunSeed } from '../agent/loop';
+import { AgentRunRecorder, seedFrom, type AgentRunStore } from '../agent/run-state';
+import { describeTask } from '../task/kernel';
+
+/** A model's validated plan as a task the kernel can run (a linear chain: each step needs the one before). */
+export function taskPlanFromProposal(goal: string, plan: NonNullable<import('../agent/loop').AgentTaskReport['plan']>, looked: string[]): TaskPlan {
+  const lines = [
+    'Plan First: I looked around first (reading only) and nothing has been changed yet.',
+    `Plan: ${plan.summary}`,
+    ...(looked.length ? [`Looked at: ${looked.join('; ')}.`] : []),
+    ...(plan.unknowns.length ? ['Not sure about:', ...plan.unknowns.map((u) => `  • ${u}`)] : []),
+  ];
+  return {
+    goal,
+    source: 'ai',
+    onFailure: 'stop',
+    briefing: lines.join('\n'),
+    steps: plan.steps.map((st, i) => ({ id: `s${i + 1}`, skill: st.skill, args: st.args, dependsOn: i === 0 ? undefined : [`s${i}`] })),
+  };
+}
 
 export interface UniversalAgentSkillOptions {
+  /**
+   * Plan First (2.10 Phase 3): runs a validated plan as a persistent task (`TaskKernel.run`), which shows the ONE plan
+   * card, runs only what it shows, saves progress and handles interruption. Absent: Plan First behaves as before
+   * (the agent works step by step and every change asks).
+   */
+  runPlan?: (plan: TaskPlan, ctx: SkillContext) => Promise<Task>;
+  /** Where an interrupted task is kept so it can be resumed. Absent: tasks are not persisted, as before. */
+  runStore?: AgentRunStore;
   skills: SkillRegistry;
   intelligence?: IntelligenceRegistry;
   phrasing?: Phrasing;
@@ -53,6 +80,7 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
       goal: { type: 'string', required: true, description: 'what to accomplish' },
       context: { type: 'string', required: false, description: 'what the previous request did, for a follow-up that refers back to it (set by Atlas)' },
       cautious: { type: 'boolean', required: false, description: 'ask before every action whatever the execution mode (optional: by default each action follows the execution mode)' },
+      resume: { type: 'string', required: false, description: 'id of an interrupted task to pick up where it stopped (set by Atlas when the person says "resume")' },
     },
     summarize: (args) => `work out: ${String(args.goal ?? '').slice(0, 80)}`,
     // Refused before any card is drawn, so an explicit "figure out how to…" does nothing while the feature is off.
@@ -63,9 +91,50 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
       // mode, refusals, the content policy, Allowed Folders, the UI-consequence check and F8 all apply, and the loop
       // still refuses tainted or ungrounded destructive actions. `cautious: true` keeps the old ask-before-every-
       // action behaviour for a caller that wants it.
-      const run: AgentDeps = args.cautious === true ? { ...deps, getExecutionMode: () => 'confirmActions' } : deps;
-      const report = await runUniversalTask(String(args.goal ?? ''), run, ctx, typeof args.context === 'string' ? { context: args.context } : {});
-      return { ok: report.ok, message: report.message, spoken: true, data: report };
+      const base: AgentDeps = args.cautious === true ? { ...deps, getExecutionMode: () => 'confirmActions' } : deps;
+      let goal = String(args.goal ?? '');
+
+      // Plan First: look first (read-only), then present ONE plan; only the approved plan runs, as a persistent task.
+      if (options.runPlan && base.getExecutionMode() === 'planFirst' && typeof args.resume !== 'string') {
+        const context = typeof args.context === 'string' ? args.context : undefined;
+        const explored = await runUniversalTask(goal, base, ctx, { explore: true, ...(context ? { context } : {}) });
+        if (explored.stoppedBecause !== 'planned' || !explored.plan) return { ok: explored.ok, message: explored.message, spoken: true, data: explored };
+        const looked = [...new Set(explored.steps.filter((st) => st.ok).map((st) => st.skill))].slice(0, 8);
+        const task = await options.runPlan(taskPlanFromProposal(goal, explored.plan, looked), ctx);
+        const message = describeTask(task);
+        ctx.say(message);
+        return { ok: task.status === 'done', message, spoken: true, data: { ...explored, ok: task.status === 'done', taskId: task.id, taskStatus: task.status } };
+      }
+
+      // Phase 3: progress is written down as the task goes (scrubbed; see agent/run-state.ts), and `resume` picks an
+      // interrupted task up again. Resuming carries NO permission over: the mode selected now judges every step.
+      const store = options.runStore;
+      let recorder: AgentRunRecorder | undefined;
+      let seed: AgentRunSeed | undefined;
+      if (store) {
+        const mode = base.getExecutionMode();
+        const wanted = typeof args.resume === 'string' ? args.resume.trim() : '';
+        if (wanted) {
+          const earlier = await store.get(wanted);
+          if (!earlier || earlier.status === 'finished') return { ok: false, error: 'There is no interrupted task to pick up: it may have finished or expired.' };
+          goal = earlier.goal;
+          seed = seedFrom(earlier);
+          recorder = new AgentRunRecorder(store, goal, mode, earlier);
+        } else {
+          recorder = new AgentRunRecorder(store, goal, mode);
+        }
+      }
+      const run: AgentDeps = recorder ? { ...base, run: recorder.hooks(seed) } : base;
+      try {
+        const report = await runUniversalTask(goal, run, ctx, typeof args.context === 'string' && !seed ? { context: args.context } : {});
+        return { ok: report.ok, message: report.message, spoken: true, data: { ...report, ...(recorder ? { runId: recorder.id } : {}) } };
+      } catch (err) {
+        // A task that threw (a stop signal, a crash) is interrupted, not lost: it stays resumable.
+        run.run?.end?.({ reason: 'halted', ok: false });
+        throw err;
+      } finally {
+        await recorder?.flush();
+      }
     },
   };
 }
