@@ -108,6 +108,25 @@ export function chainClauses(text: string): string[] {
   return parts.length ? parts : [t];
 }
 
+const DRIVE_PATH = /[A-Za-z]:[\\/][^\s"'“”‘’<>|?*]+/g;
+
+/**
+ * The clauses of a chained request that a plan did not get to. By position, as always (a plan with one step
+ * has done the first clause), EXCEPT that a clause which names a path is accounted for when a step's own
+ * arguments already carry that path: "create an SVG of a star and save it as D:\x\star.svg" is ONE step that
+ * writes the file, and reporting "I haven't done: save it as D:\x\star.svg" after it saved is a false warning.
+ * A clause with no path in it is never excused this way.
+ */
+export function unservedClauses(text: string, steps: ReadonlyArray<{ args?: unknown }>): string[] {
+  const left = chainClauses(text).slice(steps.length);
+  if (!left.length) return left;
+  const carried = steps.map((s) => JSON.stringify(s.args ?? {}).replace(/\\\\/g, '\\').toLowerCase()).join('\n');
+  return left.filter((clause) => {
+    const paths = (clause.match(DRIVE_PATH) ?? []).map((p) => p.replace(/[.,;:!]+$/, '').replace(/\//g, '\\').toLowerCase());
+    return !(paths.length > 0 && paths.every((p) => carried.includes(p) || carried.includes(p.replace(/\\/g, '/'))));
+  });
+}
+
 /** Single-target file skills: a request for "all" or "every" of something is not what they do. */
 const ONE_AT_A_TIME = new Set(['files.rename', 'files.move', 'files.copy', 'files.delete']);
 const MANY = /\b(?:all|every|each|everything|all\s+of)\b/i;

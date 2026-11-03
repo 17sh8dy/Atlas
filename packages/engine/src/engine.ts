@@ -85,7 +85,7 @@ import { readSmallTalk } from './text/smalltalk';
 import { correctLeadingVerb } from './text/verb-typo';
 import { paraphraseCandidates } from './planner/paraphrase';
 import { CapabilityIndex } from './capabilities';
-import { aboutThisMachine, chainClauses, shouldRouteToAgent, trustPlan } from './universal/router';
+import { aboutThisMachine, shouldRouteToAgent, trustPlan, unservedClauses } from './universal/router';
 import { reporterFor, type ActivityEvent } from './planner/executor';
 import { allTemplates } from './templates';
 import { answerKnowledge, isProductNews, unbackedClaims, notInDocsModelUnreachable, notInDocsNoModel, type KnowledgeDeps } from './knowledge';
@@ -620,7 +620,7 @@ export class Engine {
           this.bus.emit('engine:distrusted', { reason: verdict.reason });
           matched = null;
         } else {
-          notDone = chainClauses(understood).slice(matched.steps.length);
+          notDone = unservedClauses(understood, matched.steps);
         }
       }
     }
@@ -647,6 +647,22 @@ export class Engine {
       this.bus.emit('engine:refused', { reason: screened.reason });
       io.say(refusalFor(screened.reason));
       return { ok: false, mode: 'chat', error: `refused:${screened.reason}` };
+    }
+
+    // 1f. (2.10) "What is the weather in Oslo today" is a QUESTION about something current. The weather / news /
+    //     stocks / sports rules answer it by opening a web search in the browser, which is right for "show me the
+    //     weather" and wrong here: the person asked for the answer. When Atlas can look it up and read the result,
+    //     it does; otherwise (no search available) the browser search runs exactly as before. The rules and their
+    //     tests are untouched; only the choice between "open a page" and "answer" is made here.
+    if (matched && matched.confidence >= this.threshold && this.answerBeatsBrowsing(matched, raw)) {
+      if (this.intelligence?.active() && this.modelAllowed()) return this.converse(raw, io, ctx, signal, false, false);
+      // No model: read the pages and answer from them. If that cannot be done (offline, no result), fall through to
+      // the browser search below, so this never leaves the person with less than they had.
+      const shape = readQuestion(raw);
+      if (shape) {
+        const answered = await this.answerWithoutModel(raw, shape, io, ctx, signal, undefined, { category: routeQuestion(raw).category });
+        if (answered) return answered;
+      }
     }
 
     if (matched && matched.confidence >= this.threshold) {
@@ -697,7 +713,7 @@ export class Engine {
           this.bus.emit('engine:distrusted', { reason: verdict.reason, source: 'planner' });
           const solved = await this.offerToSolve(understood, ctx, io, signal);
           if (solved) return solved;
-          leftOver = chainClauses(understood).slice(proposed.steps.length);
+          leftOver = unservedClauses(understood, proposed.steps);
         }
       }
       if (proposed) {
@@ -926,6 +942,21 @@ export class Engine {
   /** Question-shaped, and therefore conversation rather than an instruction. */
   private isQuestion(text: string): boolean {
     return text.trim().endsWith('?');
+  }
+
+  /**
+   * A single "open a web search" plan from the weather / news / stocks / sports rules, for a request worded as a
+   * question ("what's the weather…", "will it rain…", "how is Tesla stock doing"). Imperatives ("show me the
+   * weather", "google the weather") are not questions and keep opening the browser. Needs the research skill to
+   * be available: with no way to look it up, opening the search is still the best Atlas can do.
+   */
+  private answerBeatsBrowsing(matched: Plan, raw: string): boolean {
+    if (matched.steps.length !== 1 || matched.steps[0]!.skill !== 'web.search') return false;
+    if (!['weather', 'news', 'stocks', 'sports'].includes(matched.intent)) return false;
+    if (!/^\s*(?:what|how|who|when|where|which|will|is|are|does|did|has|have|can|could)\b/i.test(raw) && !this.isQuestion(raw)) return false;
+    const searchSkill = this.skills.get('research.search');
+    if (!searchSkill || !this.skills.isAvailable(searchSkill)) return false;
+    return routeQuestion(raw).search;
   }
 
   /**

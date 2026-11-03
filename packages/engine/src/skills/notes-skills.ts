@@ -167,7 +167,8 @@ export function createNotesSkills(memory: Memory): Skill[] {
     label: 'Tick something off',
     icon: '✅',
     domain: 'notes',
-    description: 'Mark a to-do item as done.',
+    description:
+      "Mark an item on the PERSON'S OWN to-do list as done. Only for a list they keep with 'add to my to-do'; never a way to record your own progress on a task (Atlas tracks that itself), and not for files or folders.",
     risk: 'safe',
     examples: ['tick off buy milk', 'mark buy milk as done'],
     params: { text: { type: 'string', required: true, description: 'words from the item' } },
@@ -190,5 +191,13 @@ export function createNotesSkills(memory: Memory): Skill[] {
     },
   });
 
-  return skills;
+  // Without a memory (a build or a test that has none) these skills say so, instead of throwing a TypeError that the
+  // person, and a model trying to recover, would see as "hit an error".
+  return skills.map((skill) => ({
+    ...skill,
+    async run(args, ctx) {
+      if (!memory) return { ok: false, error: 'Notes and the to-do list are not available here, so nothing was written or read.' };
+      return skill.run(args, ctx);
+    },
+  }));
 }
