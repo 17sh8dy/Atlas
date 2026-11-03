@@ -237,3 +237,86 @@ then listed the folder and read the files, so the folder-as-file failure is now 
   Also noted: `SOUNDS_DESTRUCTIVE` matches substrings (`system.shutdownCancel` asks though it cancels a shutdown).
 
 Verification: engine 2,654 passed / 9 skipped, core 215, web 413, typecheck 8/8, lint clean.
+
+## Progress, 2026-11-02 session (local only; branch `atlas-2.10`, nothing pushed, tagged or released)
+
+Commits since the checkpoint `c24c4a8`: `1394904` (B1), `9fa6e0e` (bare-pronoun ask, untouched-path assessor, native-tools design),
+`1418bfe` (eval fixes), `49237bd` (Phase 3).
+
+### Completed
+
+- **B1 (approved with restrictions).** `safety/powershell-readonly.ts`: Do It + alone skips the script card for a
+  *verified* read-only PowerShell line. It is a parser for a tiny language, not a filter: one line; a full cmdlet name from a
+  nine-cmdlet allowlist (no aliases); only that cmdlet's own parameters, full names only (no abbreviations); plain values; no
+  pipeline, `;`, `&`, `$`, backtick, redirection, wildcard, script block, `..`, rooted/UNC/provider paths. Anything else asks as
+  before. Every other mode still shows the script. `powershellRefusal`, Allowed Folders, F8, the time limit and Rust's own
+  check still apply. Regression tests: `powershell-readonly.test.ts`. `system.shutdownCancel` no longer asks (it cancels a
+  shutdown).
+- **Evaluation failures** (fixed at the tool/route level, no pinned task touched):
+  - `c-weather`: a *question* about weather/news/stocks/sports is answered (model, or sourced extractive answer with none)
+    instead of opening a browser tab; "show me the weather" still opens one; with no way to look up, the old browser search.
+  - `cr-svg-file`: "only did the first part" was a false warning when one step carried the saved path
+    (`unservedClauses` is path-aware).
+  - `h-sort-two`: `todo.done` crashed with a TypeError when no memory existed and was being used to "track progress"; it now
+    fails readably and its description says it is the person's own to-do list. (Also: sandbox memory gap.)
+  - `h-copy-backup`, `h-ambiguous-clean`, `c-offline`: fixed earlier this branch (same-folder/existing-folder hints, bare
+    pronoun asks, broadened offline check).
+- **Phase 3 Plan First exploration.** In Plan First the agent first explores with verified read-only actions only
+  (`mayRun` = observational and not in the always-ask set), then ends with `propose_plan`. The plan is validated all-or-nothing
+  (known skill, valid arguments, no tainted or ungrounded values), turned into a `TaskPlan` and run by the existing
+  `TaskKernel`, which shows ONE plan card (with what was looked at and what is unknown, via `TaskPlan.briefing`), runs only
+  what the card shows, saves progress, handles F8/interruption and the "uncertain step is never auto-repeated" rule. Declining
+  runs nothing. The other three modes are unchanged; without a plan runner Plan First behaves exactly as before.
+  The old "Work this out step by step?" card is skipped only when exploration is available.
+- **Phase 3 persistent run state** (`agent/run-state.ts`). The free-running agent (Do It?, Do It +, Confirm Actions) writes a
+  scrubbed record as it goes (goal, per-step skill, scrubbed arguments, short summaries, read-back verdict, what changed, notes,
+  the step in flight). "resume my task" shows a card, then continues; earlier observations are shown to the model as old and
+  fenced as untrusted; steps that already worked are held back once; an in-flight non-repeatable step is "uncertain" and the
+  model is told to read the machine first. **Resuming carries no permission**: the mode selected now judges every step, the
+  dangerous set still asks, a "no" is final. Records expire (unfinished 7 days, finished 1 day, 8 kept). Not stored: prompts,
+  model replies, whole outputs, file contents, long arguments (reduced to a length), anything credential-like (`redactSecrets`
+  plus secret-looking argument names).
+
+### Evaluation results (qwen3.5:9b, local Ollama, temperature 0)
+
+The six named tasks, run live three times each after the fixes: **18 of 18 passes** (`c-weather`, `c-offline`, `cr-svg-file`,
+`h-copy-backup`, `h-ambiguous-clean`, `h-sort-two`). Model calls per run: weather/offline/svg 1, ambiguous 0, copy-backup 6,
+sort-two 6-7 (the only one that varied). Before the fixes (run 5 plus a re-run this session): `c-weather` and `h-sort-two` failed.
+**Caveats, unchanged:** temperature 0 makes the three runs nearly one sample; one model; the held-out file
+(`tasks-heldout.ts`, SHA-256 `197a28a9…6e25`) is unmodified, but `h-sort-two` and `h-copy-backup` are held-out tasks I looked at
+while fixing the tool bugs behind them, so those two no longer count as independent evidence of generalisation. The full
+56-task live run was **not** repeated this session.
+Tests: typecheck 8/8, lint clean, engine 2,776 passed / 9 skipped (was 2,654), web 413, core 215, data 43, updater 38,
+tokens 18. New tests: `eval-fixes-210` (10), `agent-resume` (17), `agent-plan-first` (9). A mutation check confirmed the
+read-only exploration test fails if the restriction is removed.
+
+### Remaining limitations (honest list)
+
+- Phase 3 is **not driven in the real Tauri app**, and not run live with the 9B model: only scripted-model tests and the
+  engine harness. How well qwen3.5:9b produces a valid `propose_plan` is unmeasured; a rejected plan is fed back up to 3 times.
+- The agent is still **off by default**; Plan First exploration and resume only run when it is switched on. "resume my task"
+  needs the app's run store (wired in `useAtlas.ts`, untested in the UI). There is no UI list of resumable tasks yet.
+- A Plan First plan is a fixed sequence: arguments that depend on later discoveries cannot be planned (the model is told to
+  ask or list unknowns). A failed step stops the task; there is no automatic re-plan.
+- A resumed task cannot restore model-side reasoning, only the scrubbed record; verification is deliberately reset after a
+  resume (the project may have changed).
+- Rust tests were not re-run this session (no Rust changed). The site's three-option section is a local edit in
+  `D:\Dev\Atlas Website`, not committed, deployed or visually checked in a browser.
+- Native tool calling and batched read-only calls: **design only** (`DESIGN-2.10-native-tools-and-batching.md`), awaiting review.
+
+### Architectural decisions this session
+
+1. B1 as a grammar (what is allowed), never a blacklist; false means ask.
+2. "Answer, don't browse" is decided in the engine before the rule executes, so the rules and their tests are untouched.
+3. Plan First reuses `TaskKernel` rather than a second plan runner: approval, persistence, interruption and the uncertain-step
+   rule already live there. Exploration reuses the agent loop with a stricter `allow`.
+4. Resume = history + books, never permission. Hash of real arguments is stored so repeats are recognised without keeping them.
+5. CLI and VS Code must share one Rust security boundary (see the CLI design); a Node re-implementation of `Platform` is rejected.
+
+### Next priorities
+
+1. Brandon reviews the three design docs: native tools/batching, speech engines, CLI + VS Code.
+2. Real-app run of Plan First and resume (Tauri) with the 9B model; then a full 56-task live run, three repeats, report spread.
+3. Independent evaluation tasks (written by Brandon), frozen and hash-pinned.
+4. UI: a "Resume" row for interrupted runs; show the plan briefing nicely on the card.
+5. P4 knowledge freshness, P5 SVG/Stats counters; version bump and release dry-run only with Brandon's go.
