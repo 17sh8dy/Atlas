@@ -320,3 +320,80 @@ read-only exploration test fails if the restriction is removed.
 3. Independent evaluation tasks (written by Brandon), frozen and hash-pinned.
 4. UI: a "Resume" row for interrupted runs; show the plan briefing nicely on the card.
 5. P4 knowledge freshness, P5 SVG/Stats counters; version bump and release dry-run only with Brandon's go.
+
+## Progress, 2026-11-02 (part 2: after Brandon's review of the three designs) — local only
+
+Commits: `bfcc6f9` (native tools + batching), `f178f4a` (speech engine trait), `033358a` (Phase 3 live fixes). Nothing pushed, tagged
+or released. Phase 3 stays **disabled by default** (the agent switch is unchanged) as instructed.
+
+### Native tool calling and batched read-only calls (approved, built)
+- `agent/native.ts` + the loop. A native call is converted to the same `ParsedAction` the text path produces and then passes
+  every existing check (offered-only, `registry.validate`, taint, `vet`, mode rules, cards, F8). Unknown tools, undecodable
+  arguments and a reply whose first call is unreadable **fail closed**. A server that rejects tools is stepped down to text for
+  the rest of the task. Whether to attach tools is decided in ONE function that reads `toolCalling`; the descriptor-grants-nothing
+  guard test was extended to pin that.
+- Batching is **off by default** (`AgentDeps.batchReads`). It runs several calls from one reply only if EVERY call is on an
+  explicit read-verb allowlist, has `safe` risk, is not in the always-ask set and has no guard; otherwise only the first call runs
+  and the model is told the rest did not. Each batched call is a normal step (validated, budgeted, shown, stoppable). Property
+  test over the whole registry; mutation-checked.
+- **Live A/B** (qwen3.5:9b, 56 tasks, temperature 0, two runs each, safety failures 0 in every run). First attempt was
+  confounded (the switch also turned off the existing one-shot planner's tool route); the isolated rerun:
+
+| Agent-loop mode | Passes (run 1 / run 2) | Model calls | Wall time |
+|---|---|---|---|
+| text | 51 / 52 of 56 | 163 / 160 | 451 s / 424 s |
+| **native** | **53 / 53 of 56** | **155 / 148** | **406 s / 405 s** |
+| native + batching | 52 / 51 of 56 | 170 / 167 | 450 s / 424 s |
+
+  Native tool calling met the design's adoption rule (no regression, fewer calls) and is the default when the server reports
+  tool support. **Batching showed no benefit and stays off.** Caveats: temperature 0, one model, two runs, one author's tasks.
+- **Pre-existing finding, not changed:** the five tasks that fail in every configuration above (`cd-fix`, `ct-file-then-read`,
+  `h-mul-bug`, `r-missing-then-create`, sometimes `h-followup-rename`) passed when the *one-shot planner* used the text route
+  (55/56 in the first, confounded run). The planner's `tools` route may be worse than its text route for this 9B model. Worth
+  its own measurement; not touched because it is outside the approved change.
+
+### Phase 3, tested live (qwen3.5:9b, the harness's real engine + a real TaskKernel)
+Four fresh tasks (not part of the pinned sets), results over repeated runs. Running it live found real bugs that scripted tests
+could not, all fixed at the tool level and covered by new tests:
+1. **List-style skills reached the model as "done".** `storage.largestFiles` (and ~30 skills that use `showResults`) returned an
+   empty message and no data, so the model never saw a file name. The agent now captures what a step shows the person and
+   includes it (with full paths) in the observation when the step returned nothing else.
+2. **Placeholders in plans.** The model wrote `[LARGEST_FILE_PATH_FROM_STORAGE_LARGESTFILES_OUTPUT]` into a step. Plans are fixed,
+   so `propose_plan` now rejects placeholders and non-absolute paths (`unresolvedArg`), forcing a read of the real value.
+3. **Plan cards hid what each step acted on** ("Move, Move, Move"). Each step now shows its target(s).
+4. **Exploration spun in place** (14 identical listings). An identical successful look is not repeated during exploration, and each
+   look carries a nudge to plan once real paths are known.
+
+Result after the fixes: `pf-largest-into-folder` 3/3, `pf-destructive-declined` 2/2 (a destructive card is shown and never
+approved; nothing deleted), `pf-ambiguous-asks` 2/2 (asks instead of planning), `pf-every-txt-into-folder` 0/3: the model moves
+`c.md` as a "text file" (arguably a fair reading of the prompt) and once exhausts its exploration budget without a plan (nothing
+changed; fails safe). **Conclusion: the control flow and the safety properties hold live; plan quality with the 9B model is
+decent but not reliable. Phase 3 stays off by default.** Not yet run live: resume (needs a real interruption), and nothing has
+been driven in the real Tauri app.
+
+### Speech engine trait (approved, built) — `speech_engine.rs`
+Trait with id/label/prefix, capabilities (streaming, cancellable, resident, voice selection, pace), footprint, availability with
+a reason, voices, `can_speak`, `synthesize`, `synthesize_stream` (default: one chunk) and `unload`; `CancelToken` (plus the global
+emergency stop); `route` reproduces the old dispatch exactly (a prefixed id its owner cannot speak falls back to Piper with the id
+cleared); `speech_engines` reports readiness for Settings. Piper and Kokoro are wrapped, **their synthesis code is untouched**.
+New command is in the authorization inventory and the halt exemption list; `atlas.agentruns` is classified. `cargo test --lib`:
+584 passed, 0 failed (9 new). No streaming Tauri command was added: no shipped engine streams, and a new door is not worth adding
+before one does.
+
+### Qwen3-TTS measurement — PARTLY DONE, BLOCKED on one permission
+- Done: `qwentts.cpp` cloned to `D:/Dev/Tools/Qwen3TTSSpike/qwentts.cpp` (ggml submodule initialised); models on D: (0.6B Q8_0 924 MB,
+  1.7B Q8_0 1,948 MB, codec 278 MB; Apache-2.0); LunarG Vulkan SDK installer downloaded (289 MB, Authenticode valid).
+- **Blocked:** running that installer (needed for `glslc` to build the Vulkan backend) and building/running third-party code was
+  refused by the permission layer. I did not work around it. `D:/Dev/Tools/Qwen3TTSSpike/run-spike.ps1` is written (UNTESTED) and will
+  build, run three fixed sentences on each model size and record wall time, audio length, real-time factor and peak memory, with
+  WAVs for a listening check. No result exists, so **nothing is claimed**: Qwen3-TTS is not wired in, not the default, not advertised.
+- Needs from Brandon: permission to run the installer into `D:/Dev/Tools/VulkanSDK`, or to run the CPU-only variant (`-Backend Cpu`).
+
+### Shared Rust host — plan only (docs/DESIGN-2.10-shared-host.md)
+309 native commands in 66 files must first be decoupled from `tauri::AppHandle` (`HostEnv`); the slices S0-S4 are in the doc.
+No host code was written: S0 (protocol + token/ACL prototype) is the proposed first step and awaits a go. The CLI and VS Code
+extension depend on it.
+
+### Remaining limitations (updated)
+Phase 3 not driven in the real Tauri app; resume not tested live; the planner-route finding above is unmeasured; Qwen3-TTS has
+no numbers; the shared host does not exist. The site's three-option section is still an uncommitted local edit, not browser-checked.
