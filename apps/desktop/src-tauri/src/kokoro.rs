@@ -969,6 +969,63 @@ pub fn unload() {
     }
 }
 
+/// Kokoro behind the shared engine interface. A wrapper only: synthesis is `synthesize` above, unchanged.
+pub struct KokoroEngine;
+
+impl crate::speech_engine::SpeechEngine for KokoroEngine {
+    fn id(&self) -> &'static str {
+        "kokoro"
+    }
+
+    fn label(&self) -> &'static str {
+        "Kokoro (refined)"
+    }
+
+    fn voice_prefix(&self) -> Option<&'static str> {
+        Some(crate::speech::REFINED_PREFIX)
+    }
+
+    fn capabilities(&self) -> crate::speech_engine::EngineCaps {
+        crate::speech_engine::EngineCaps {
+            // One blocking inference per sentence; the renderer pipelines sentences, which is where the latency hides.
+            streaming: false,
+            cancellable: false,
+            resident: true,
+            voice_selection: true,
+            pace_control: true,
+        }
+    }
+
+    fn footprint(&self) -> crate::speech_engine::Footprint {
+        // Only what this file already documents: about 100 MB resident. Download size is not claimed.
+        crate::speech_engine::Footprint { download_mb: None, disk_mb: None, ram_mb: Some(100) }
+    }
+
+    fn availability(&self, host: &crate::speech_engine::Host) -> crate::speech_engine::Availability {
+        match host.app {
+            Some(app) if available(app) => crate::speech_engine::Availability::ready(),
+            _ => crate::speech_engine::Availability::missing("The refined voice isn't installed."),
+        }
+    }
+
+    fn voices(&self, host: &crate::speech_engine::Host) -> Vec<SpeechVoice> {
+        host.app.map(voices).unwrap_or_default()
+    }
+
+    fn can_speak(&self, host: &crate::speech_engine::Host, voice_id: Option<&str>) -> bool {
+        host.app.is_some_and(|app| can_speak(app, voice_id))
+    }
+
+    fn synthesize(&self, host: &crate::speech_engine::Host, req: &crate::speech_engine::SynthRequest) -> Result<Vec<u8>, String> {
+        let app = host.app.ok_or("The refined voice isn't installed.")?;
+        synthesize(app, req.text, req.voice_id.map(str::to_string), req.pace)
+    }
+
+    fn unload(&self) {
+        unload();
+    }
+}
+
 /// Float samples to a 16-bit mono WAV.
 ///
 /// Written by hand for the same reason `recorder.ts` writes its own header: a

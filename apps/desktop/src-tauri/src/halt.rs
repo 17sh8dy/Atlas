@@ -980,7 +980,7 @@ mod tests {
             "search_files", "system_info", "running_processes", "list_apps", "read_text_file",
             "path_info", "list_dir", "known_folder", "capture_window", "capture_screen",
             "list_displays", "capture_display", "list_services", "service_detail", "uia_tree",
-            "uia_focused_element", "web_search", "fetch_page", "speech_voices",
+            "uia_focused_element", "web_search", "fetch_page", "speech_voices", "speech_engines",
             "cursor_position", "list_windows", "active_window", "capabilities", "has_secret",
             "audio_devices", "nova_intelligence_locate", "nova_intelligence_launch_state",
             // 1.0.6: the state getters beside the new setters — they only read.

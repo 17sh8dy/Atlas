@@ -96,6 +96,7 @@ mod compat;
 mod kokoro;
 #[cfg(windows)]
 mod speech;
+mod speech_engine;
 #[cfg(test)]
 mod authz_inventory;
 mod storage;
@@ -383,6 +384,7 @@ pub fn run() {
             catalog_files::compare_folders,
             speech::speech_voices,
             speech::synthesize_speech,
+            speech_engine::speech_engines,
             kokoro::kokoro_status,
             kokoro::kokoro_voices,
             kokoro::kokoro_warm,
