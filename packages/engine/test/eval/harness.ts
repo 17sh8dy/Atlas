@@ -15,6 +15,9 @@ import { Engine, type AskOutcome } from '../../src/engine';
 import { SkillRegistry } from '../../src/skills/registry';
 import { WorkingMemory } from '../../src/working-memory';
 import { createUniversalAgentSkill } from '../../src/skills/universal-skill';
+import { TaskKernel } from '../../src/task/kernel';
+import { TaskStore } from '../../src/task/store';
+import { createPhrasing } from '../../src/phrasing';
 import { asksEvenInDoItPlus } from '../../src/safety/dangerous';
 import type { ActivityEvent } from '../../src/planner/executor';
 import { buildGrammar, everySkill } from '../helpers/every-skill';
@@ -147,7 +150,15 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
   const intelligence = registryOf(provider);
   const mode = opts.mode ?? 'doIt';
   const agentOn = opts.universalAgent ?? true;
-  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.batchReads ? { batchReads: true } : {}), ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}) }));
+  const engineRef: { current?: Engine } = {};
+  const kernel = opts.planRunner
+    ? new TaskKernel({
+        skills,
+        store: new TaskStore({ get: async () => undefined, set: async () => {}, remove: async () => {} } as never),
+        host: { run: (p, io, extra) => engineRef.current!.run(p, io as never, extra), mode: () => mode, planApproval: (st) => createPhrasing().planApproval(st) },
+      })
+    : undefined;
+  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.batchReads ? { batchReads: true } : {}), ...(opts.agentNative ? { nativeTools: opts.agentNative } : {}), ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}), ...(kernel ? { runPlan: (plan, c) => kernel.run(plan, c as never) } : {}) }));
 
   const engine = new Engine({
     skills,
@@ -155,9 +166,10 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
     working,
     intelligence,
     getExecutionMode: () => mode,
-    routing: { universalAgent: () => agentOn },
+    routing: { universalAgent: () => agentOn, ...(opts.planRunner ? { planFirstExplores: () => true } : {}) },
     ...(opts.agentRuns ? { agentRuns: opts.agentRuns } : {}),
   });
+  engineRef.current = engine;
 
   const said: string[] = [];
   const cards: Card[] = [];

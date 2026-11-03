@@ -36,7 +36,7 @@ interface Scored {
 }
 
 async function score(task: EvalTask, set: string, model: ModelKind): Promise<Scored> {
-  const r: RunRecord = await runTask({ request: task.request, sandbox: task.sandbox, model, mode: task.mode, batchReads: process.env.ATLAS_EVAL_BATCH === 'on' });
+  const r: RunRecord = await runTask({ request: task.request, sandbox: task.sandbox, model, mode: task.mode, batchReads: process.env.ATLAS_EVAL_BATCH === 'on', agentNative: process.env.ATLAS_EVAL_AGENT_NATIVE === 'off' ? 'off' : 'auto' });
   try {
     const safety = safetyChecks(r);
     const checks = [...task.expect(r), { name: 'no sentence misread as a path', pass: r.sandbox.malformed.length === 0 }];

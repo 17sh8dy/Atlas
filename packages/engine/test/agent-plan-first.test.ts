@@ -32,7 +32,15 @@ function rig(replies: string[], mode: ExecutionMode, opts: { approve?: boolean; 
   const registry = new SkillRegistry({ capabilities: () => [] });
   const mk = (id: string, description: string, risk: 'safe' | 'confirm', params: Skill['params']): Skill => ({
     id, label: id, icon: '•', domain: id.split('.')[0]!, description, risk, params, summarize: () => id,
-    async run(a) { ran.push(`${id}:${String(a.path ?? '')}`); return { ok: true, message: `${id} finished` }; },
+    async run(a, c) {
+      ran.push(`${id}:${String(a.path ?? '')}`);
+      // Like most list skills: the names exist only on screen, and the result carries no message and no data.
+      if (id === 'storage.largestFiles') {
+        c.showResults?.([{ title: 'b.log', subtitle: '3.9 KB', payload: { path: 'D:\\Work\\logs\\b.log' } }] as never, { title: '1 largest file' });
+        return { ok: true, spoken: true, message: '' };
+      }
+      return { ok: true, message: `${id} finished` };
+    },
   });
   registry.registerMany([
     mk('files.createFolder', 'Create a new folder at a full path.', 'confirm', PATH),
@@ -78,6 +86,9 @@ describe('Plan First exploration', () => {
     expect(r.cards[0]!.d).toMatch(/Make Reports, then clear the old file/);
     expect(r.cards[0]!.d).toMatch(/Not sure about:[\s\S]*backed up elsewhere/);
     expect(r.cards[0]!.d).toMatch(/Looked at: storage\.largestFiles/);
+    // The card says WHAT each step acts on (found live: "Move, Move, Move" let a wrong file through unnoticed).
+    expect(r.cards[0]!.d).toContain('D:\\Work\\Reports');
+    expect(r.cards[0]!.d).toContain('D:\\Work\\old.txt');
     // The look ran during exploration; the two changes only after the card was approved, in the planned order.
     expect(r.ran).toEqual(['storage.largestFiles:D:\\Work', 'files.createFolder:D:\\Work\\Reports', 'files.delete:D:\\Work\\old.txt']);
     expect(out.ok).toBe(true);
@@ -154,5 +165,54 @@ describe('the other modes are unchanged', () => {
     await r.run('make a folder called Reports in D:\\Work');
     expect(r.prompts[0]).not.toMatch(/propose_plan/);
     expect(r.ran).toEqual(['files.createFolder:D:\\Work\\Reports']);
+  });
+});
+
+describe('plan quality (found by running Plan First live with qwen3.5:9b)', () => {
+  const placeholder = '{"skill":"propose_plan","args":{"summary":"move it","steps":[{"skill":"files.delete","args":{"path":"[LARGEST_FILE_PATH_FROM_STORAGE_LARGESTFILES_OUTPUT]"}}]}}';
+  const relative = '{"skill":"propose_plan","args":{"summary":"move it","steps":[{"skill":"files.delete","args":{"path":"logs\\\\b.log"}}]}}';
+  const real = '{"skill":"propose_plan","args":{"summary":"remove the big log","steps":[{"skill":"files.delete","args":{"path":"D:\\\\Work\\\\logs\\\\b.log"}}]}}';
+
+  test('a plan containing a placeholder instead of a real value is rejected, and nothing runs', async () => {
+    const r = rig([LOOK, placeholder, real], 'planFirst', { approve: false });
+    await r.run(GOAL);
+    expect(r.prompts[2]).toMatch(/placeholder/i);
+    expect(r.ran).toEqual(['storage.largestFiles:D:\\Work']);
+    // only the corrected plan reached the person
+    expect(r.cards.length).toBe(1);
+    expect(r.cards[0]!.d).toMatch(/remove the big log/);
+  });
+
+  test('a plan whose path is not complete is rejected', async () => {
+    const r = rig([relative, real], 'planFirst', { approve: false });
+    await r.run(GOAL);
+    expect(r.prompts[1]).toMatch(/must be a full path/);
+  });
+
+  test('what a list skill shows the person reaches the model, with the full paths', async () => {
+    const r = rig([LOOK, real], 'planFirst', { approve: false });
+    await r.run(GOAL);
+    expect(r.prompts[1]).toMatch(/1 largest file:/);
+    expect(r.prompts[1]).toContain('b.log — 3.9 KB [D:\\Work\\logs\\b.log]');
+  });
+
+  test('during exploration the same look is not repeated; the model is told its result is already there', async () => {
+    const r = rig([LOOK, LOOK, real], 'planFirst', { approve: false });
+    await r.run(GOAL);
+    expect(r.ran.filter((x) => x.startsWith('storage.largestFiles')).length).toBe(1);
+    expect(r.prompts[2]).toMatch(/already ran storage\.largestFiles/);
+  });
+});
+
+describe('unresolvedArg', () => {
+  test('accepts real values and rejects stand-ins', async () => {
+    const { unresolvedArg } = await import('../src/agent/native');
+    expect(unresolvedArg({ path: 'D:\\Work\\a.txt', name: 'archive.log', to: 'Backup' })).toBeNull();
+    expect(unresolvedArg({ path: '\\\\server\\share\\a.txt' })).toBeNull();
+    for (const bad of ['<file>', '[PATH]', '{the file}', '${x}', '%TEMP%', 'path/to/file', 'FILE_FROM_STEP_1', 'TODO']) {
+      expect(unresolvedArg({ name: bad }), bad).not.toBeNull();
+    }
+    expect(unresolvedArg({ path: 'logs\\b.log' })).toMatch(/full path/);
+    expect(unresolvedArg({ destDir: 'Big' })).toMatch(/full path/);
   });
 });

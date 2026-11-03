@@ -16,7 +16,19 @@ import { AgentRunRecorder, seedFrom, type AgentRunStore } from '../agent/run-sta
 import { describeTask } from '../task/kernel';
 
 /** A model's validated plan as a task the kernel can run (a linear chain: each step needs the one before). */
-export function taskPlanFromProposal(goal: string, plan: NonNullable<import('../agent/loop').AgentTaskReport['plan']>, looked: string[]): TaskPlan {
+/** The values of a step that say WHAT it acts on, short enough for a card line: what a person needs to catch a wrong file. */
+export function stepTarget(args: Record<string, unknown>): string {
+  const keys = /^(?:path|file|folder|dir|directory|source|src|from|name|newName|to|destDir|dest|destination|query|url|text)$/i;
+  const parts = Object.entries(args)
+    .filter(([k, v]) => keys.test(k) && typeof v === 'string' && v.trim())
+    .map(([, v]) => {
+      const t = String(v).trim();
+      return t.length > 64 ? `…${t.slice(-61)}` : t;
+    });
+  return parts.join(' → ');
+}
+
+export function taskPlanFromProposal(goal: string, plan: NonNullable<import('../agent/loop').AgentTaskReport['plan']>, looked: string[], labelOf: (skillId: string) => string | undefined = () => undefined): TaskPlan {
   const lines = [
     'Plan First: I looked around first (reading only) and nothing has been changed yet.',
     `Plan: ${plan.summary}`,
@@ -28,7 +40,10 @@ export function taskPlanFromProposal(goal: string, plan: NonNullable<import('../
     source: 'ai',
     onFailure: 'stop',
     briefing: lines.join('\n'),
-    steps: plan.steps.map((st, i) => ({ id: `s${i + 1}`, skill: st.skill, args: st.args, dependsOn: i === 0 ? undefined : [`s${i}`] })),
+    steps: plan.steps.map((st, i) => {
+      const target = stepTarget(st.args);
+      return { id: `s${i + 1}`, skill: st.skill, args: st.args, label: `${labelOf(st.skill) ?? st.skill}${target ? ` — ${target}` : ''}`, dependsOn: i === 0 ? undefined : [`s${i}`] };
+    }),
   };
 }
 
@@ -100,7 +115,7 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
         const explored = await runUniversalTask(goal, base, ctx, { explore: true, ...(context ? { context } : {}) });
         if (explored.stoppedBecause !== 'planned' || !explored.plan) return { ok: explored.ok, message: explored.message, spoken: true, data: explored };
         const looked = [...new Set(explored.steps.filter((st) => st.ok).map((st) => st.skill))].slice(0, 8);
-        const task = await options.runPlan(taskPlanFromProposal(goal, explored.plan, looked), ctx);
+        const task = await options.runPlan(taskPlanFromProposal(goal, explored.plan, looked, (id) => options.skills.get(id)?.label), ctx);
         const message = describeTask(task);
         ctx.say(message);
         return { ok: task.status === 'done', message, spoken: true, data: { ...explored, ok: task.status === 'done', taskId: task.id, taskStatus: task.status } };

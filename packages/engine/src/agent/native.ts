@@ -138,4 +138,24 @@ export function isBatchable(skill: Skill | null | undefined, args: SkillArgs): b
   return true;
 }
 
+/** Text that stands in for a value the model does not have: "[PATH_FROM_STEP_1]", "<file>", "${x}", "%VAR%", "path/to/...". */
+const PLACEHOLDER = /^\s*[[<{(]\s*[\w .-]{3,}\s*[\]>})]\s*$|\$\{|%[A-Za-z_]+%|\b(?:path|file|folder)\/to\b|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){2,}\b|\b(?:TODO|TBD|PLACEHOLDER)\b/;
+/** Parameters whose value is a location. In a PLAN these must be real and complete: the plan runs later, from anywhere. */
+const LOCATION_PARAM = /^(?:path|file|folder|dir|directory|source|src|from|destDir|dest|destination)$/i;
+const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\|[\\/]|~[\\/])/;
+
+/**
+ * Why a planned step's arguments are not real yet, or null. A plan is fixed and approved before it runs, so it cannot refer
+ * to "the file found in step 1": a placeholder, or a path that is not complete, would be approved as text and then fail (or,
+ * worse, resolve to something else). Rejected here so the model must go and read the real value first.
+ */
+export function unresolvedArg(args: SkillArgs): string | null {
+  for (const [key, value] of Object.entries(args)) {
+    if (typeof value !== 'string') continue;
+    if (PLACEHOLDER.test(value)) return `"${key}" is a placeholder (“${value.slice(0, 60)}”), not a real value. A plan is fixed: read the real one first and use it exactly`;
+    if (LOCATION_PARAM.test(key) && value.trim() && !ABSOLUTE.test(value.trim())) return `"${key}" must be a full path, not “${value.slice(0, 60)}”. Use the complete path exactly as you saw it`;
+  }
+  return null;
+}
+
 export { toolName };

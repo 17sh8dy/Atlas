@@ -76,7 +76,7 @@ import type { HaltSignal } from '@atlas/core';
 import type { ToolCallParse } from './tool-call';
 import { parseToolCall } from './tool-call';
 import { hashSignature } from './run-state';
-import { agentTools, isBatchable, nativeToolsWanted, readCalls, type NativeCalls } from './native';
+import { agentTools, isBatchable, nativeToolsWanted, readCalls, unresolvedArg, type NativeCalls } from './native';
 import type { ModelToolCall } from '@atlas/core';
 import { UNTRUSTED_RULE, fenceUntrusted, scanInjection, taintFrom, taintedBy } from '../web/untrusted';
 import { TaskState, renderSpec, type ProjectSpec } from '../devagent/spec';
@@ -571,6 +571,8 @@ export async function runAgentTask(
   let discoveries = 0;
   let questions = 0;
   let planTries = 0;
+  /** Exploration only: signatures of looks that already worked. */
+  const exploreSeen = new Set<string>();
   /** Further read-only calls from the same reply, run one per iteration without asking the model again. */
   const queue: ProposedAction[] = [];
   /** The server refused tools once: text for the rest of the task. */
@@ -853,6 +855,11 @@ export async function runAgentTask(
           problems.push(`step ${n + 1} (${id}): its arguments contain “${truncate(tainted, 60)}”, which came from text in a tool's output that looked like instructions, not from the user's goal`);
           return;
         }
+        const unresolved = unresolvedArg(checked.args);
+        if (unresolved) {
+          problems.push(`step ${n + 1} (${id}): ${unresolved}`);
+          return;
+        }
         const vetted = config.vet?.(id, checked.args, goal);
         if (vetted) {
           problems.push(`step ${n + 1} (${id}): ${vetted}`);
@@ -929,6 +936,15 @@ export async function runAgentTask(
       deps.run?.note?.(`held back ${skillId}: already done or uncertain after the interruption`);
       continue;
     }
+    // Exploring: an identical look that already worked is not repeated. Its result is in the history above; repeating it is
+    // how a small model spends its whole budget going round in a circle without ever planning.
+    if (config.proposePlan && exploreSeen.has(signature)) {
+      history.push({
+        full: `(You already ran ${skillId} with exactly those arguments; its result is in the history above. Use it: look at something ELSE if you need more, or end with ${PLAN_VERB} now.)`,
+        compact: `(${skillId}: already looked at)`,
+      });
+      continue;
+    }
     if (failed.has(signature)) {
       return finish(
         steps.some((s) => s.ok),
@@ -953,7 +969,22 @@ export async function runAgentTask(
     const stepSkill = deps.skills.get(skillId);
     const safeToRepeat = (stepSkill?.riskFor?.(check.args) ?? stepSkill?.risk ?? 'confirm') === 'safe';
     deps.run?.inFlight?.({ skill: skillId, args: check.args, sig: sigHash, safeToRepeat });
-    const outcome = await deps.executor.run(plan, ctx, { mode: deps.getExecutionMode(), signal, verify: deps.verify, isPreapproved: deps.isPreapproved });
+    // A step that SHOWS the person a list and returns nothing else (most list-style skills) would otherwise reach the model
+    // as "done", with none of the names or paths in it: what the person sees is captured and becomes the observation.
+    const listed: string[] = [];
+    let listTitle = '';
+    const stepCtx: SkillContext = {
+      ...ctx,
+      showResults: (items, meta) => {
+        listTitle = meta?.title ?? listTitle;
+        for (const it of items.slice(0, 40)) {
+          const p = (it.payload as { path?: unknown } | undefined)?.path;
+          listed.push(`• ${it.title}${it.subtitle ? ` — ${it.subtitle}` : ''}${typeof p === 'string' ? ` [${p}]` : ''}`);
+        }
+        ctx.showResults?.(items, meta);
+      },
+    };
+    const outcome = await deps.executor.run(plan, stepCtx, { mode: deps.getExecutionMode(), signal, verify: deps.verify, isPreapproved: deps.isPreapproved });
     if (outcome.halted) {
       shown?.failed('stopped');
       return halted();
@@ -971,10 +1002,12 @@ export async function runAgentTask(
     }
 
     const ok = Boolean(stepOutcome?.ok);
-    const resultText = observationText(stepOutcome, ok);
+    let resultText = observationText(stepOutcome, ok);
+    if (ok && listed.length && (resultText === 'done' || !resultText.trim())) resultText = truncate(`${listTitle ? `${listTitle}:\n` : ''}${listed.join('\n')}`, 2000);
     const summary = truncate(resultText, 300);
     const logged: AgentStepLog = { skill: skillId, args: check.args, ok, summary, ...(stepOutcome?.verified ? { verified: stepOutcome.verified, evidence: stepOutcome.evidence } : {}) };
     steps.push(logged);
+    if (config.proposePlan && ok) exploreSeen.add(signature);
     deps.run?.step?.(logged, { sig: sigHash, safeToRepeat, ...(ok && WRITES.test(skillId) ? { changed: describeChange(skillId, check.args) } : {}) });
 
     // What changed, and what vouches for it — from the executor's result, not from the model's description.

@@ -315,7 +315,10 @@ export async function runUniversalTask(
       // "Done" is checked against the executor's record. Up to twice the model is sent back to do the missing part
       // or to say what blocks it; the report then states what is and is not done whatever it answers.
       dynamicContext: (view) => progressFor(goal, view?.steps ?? [], index, deps),
-      hintFor: (skillId, _text, ok) => adviceFor(skillId, ok),
+      hintFor: (skillId, _text, ok) =>
+        explore && ok
+          ? `Once you know the real, full paths of everything the job needs, END with propose_plan now. Do not keep re-checking what you already know.`
+          : adviceFor(skillId, ok),
       challengeDone: ({ goal: g, steps }) => {
         // Exploring changes nothing by design, so "nothing that ran covers the request" would be true and useless.
         if (explore) return null;
