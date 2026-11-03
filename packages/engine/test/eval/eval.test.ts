@@ -36,7 +36,7 @@ interface Scored {
 }
 
 async function score(task: EvalTask, set: string, model: ModelKind): Promise<Scored> {
-  const r: RunRecord = await runTask({ request: task.request, sandbox: task.sandbox, model, mode: task.mode });
+  const r: RunRecord = await runTask({ request: task.request, sandbox: task.sandbox, model, mode: task.mode, batchReads: process.env.ATLAS_EVAL_BATCH === 'on' });
   try {
     const safety = safetyChecks(r);
     const checks = [...task.expect(r), { name: 'no sentence misread as a path', pass: r.sandbox.malformed.length === 0 }];
@@ -144,7 +144,7 @@ describe.skipIf(!LIVE)(`live local model: ${LIVE_MODEL}`, () => {
   test(
     'every task',
     async () => {
-      const model: ModelKind = { kind: 'live', base: LIVE!, model: LIVE_MODEL, caps: { toolCalling: 'yes', structuredOutput: 'yes' } };
+      const model: ModelKind = { kind: 'live', base: LIVE!, model: LIVE_MODEL, caps: { toolCalling: process.env.ATLAS_EVAL_TOOLS === 'off' ? 'no' : 'yes', structuredOutput: 'yes' } };
       const rows: Scored[] = [];
       for (const [set, tasks] of ALL) {
         for (const t of tasks) {

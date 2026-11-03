@@ -147,7 +147,7 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
   const intelligence = registryOf(provider);
   const mode = opts.mode ?? 'doIt';
   const agentOn = opts.universalAgent ?? true;
-  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}) }));
+  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.batchReads ? { batchReads: true } : {}), ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}) }));
 
   const engine = new Engine({
     skills,

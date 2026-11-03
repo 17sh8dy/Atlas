@@ -73,8 +73,11 @@ import type { Executor } from '../planner/executor';
 import { USE_RULES } from '../safety/use-rules';
 import { HaltedError, classifyFailure, recoveryFor, untilHalted } from '@atlas/core';
 import type { HaltSignal } from '@atlas/core';
+import type { ToolCallParse } from './tool-call';
 import { parseToolCall } from './tool-call';
 import { hashSignature } from './run-state';
+import { agentTools, isBatchable, nativeToolsWanted, readCalls, type NativeCalls } from './native';
+import type { ModelToolCall } from '@atlas/core';
 import { UNTRUSTED_RULE, fenceUntrusted, scanInjection, taintFrom, taintedBy } from '../web/untrusted';
 import { TaskState, renderSpec, type ProjectSpec } from '../devagent/spec';
 import type { AgentScale } from './scale';
@@ -166,6 +169,17 @@ export interface AgentDeps {
   skills: SkillRegistry;
   /** Progress reporting and resume (see `run-state.ts`). Absent: the task lives and dies in memory, as before. */
   run?: AgentRunHooks;
+  /**
+   * Native tool calling (`native.ts`). `auto` (the default) uses it only when the model's server reports it supports
+   * tools AND the task offers a shelf; a server that refuses tools is stepped down to text for the rest of the task.
+   * `off` forces the text path. A tool call is a proposal and goes through every check a text action does.
+   */
+  nativeTools?: 'auto' | 'off';
+  /**
+   * Several READ-ONLY calls in one reply may run together (one after the other, each fully checked). Off unless set:
+   * it changes what one turn can do. Any reply containing a call that is not provably read-only runs only its first.
+   */
+  batchReads?: boolean;
   intelligence?: IntelligenceRegistry;
   executor: Executor;
   getExecutionMode: () => ExecutionMode;
@@ -290,6 +304,8 @@ export interface AgentTaskConfig {
    * skills a plan may contain, which is wider than what exploration itself may run (reads only).
    */
   proposePlan?: { allow(skillId: string): boolean };
+  /** The actions on the shelf right now (what native tool calling may name). Absent: native tools are not used. */
+  shelf?(): readonly string[];
 }
 
 /** How many times one task may ask for more tools, so a model cannot spend its budget browsing. */
@@ -366,31 +382,46 @@ export const AGENT_REPLY_SCHEMA: Record<string, unknown> = {
   ],
 };
 
-function askProvider(
+/** What one ask returned: the words, any native tool calls, and an error reason if the server refused the request. */
+interface AgentReply {
+  text: string | null;
+  calls: ModelToolCall[];
+  error?: string;
+}
+
+function askAgent(
   intelligence: IntelligenceRegistry | undefined,
   prompt: string,
-  signal?: HaltSignal,
-  contextTokens?: number,
-): Promise<string | null> {
+  signal: HaltSignal | undefined,
+  contextTokens: number | undefined,
+  tools: import('@atlas/core').ModelTool[] | undefined,
+): Promise<AgentReply> {
   const provider = intelligence?.active();
-  if (!provider) return Promise.resolve(null);
+  if (!provider) return Promise.resolve({ text: null, calls: [] });
   const structured = provider.capabilities?.()?.structuredOutput === 'yes';
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (v: string | null) => {
+    const calls: ModelToolCall[] = [];
+    const finish = (r: AgentReply) => {
       if (!settled) {
         settled = true;
-        resolve(v);
+        resolve(r);
       }
     };
     provider.ask(
       prompt,
       {
         onDelta: () => {},
-        onDone: (full) => finish(full),
-        onError: () => finish(null),
+        onToolCalls: (c) => void calls.push(...c),
+        onDone: (full) => finish({ text: full, calls }),
+        onError: (reason) => finish({ text: null, calls, error: String(reason) }),
       },
-      { signal, ...(contextTokens ? { contextTokens } : {}), ...(structured ? { responseSchema: AGENT_REPLY_SCHEMA } : {}) },
+      {
+        signal,
+        ...(contextTokens ? { contextTokens } : {}),
+        // Tools and a reply schema are alternatives: with tools the server shapes the call itself.
+        ...(tools ? { tools } : structured ? { responseSchema: AGENT_REPLY_SCHEMA } : {}),
+      },
     );
   });
 }
@@ -540,6 +571,10 @@ export async function runAgentTask(
   let discoveries = 0;
   let questions = 0;
   let planTries = 0;
+  /** Further read-only calls from the same reply, run one per iteration without asking the model again. */
+  const queue: ProposedAction[] = [];
+  /** The server refused tools once: text for the rest of the task. */
+  let nativeRefused = false;
 
   // ── resuming (Phase 3) ────────────────────────────────────────────────────────────────────────────────
   // What happened before the interruption is put back as HISTORY, labelled old, and as the loop's own books. It is
@@ -585,80 +620,125 @@ export async function runAgentTask(
 
   for (let i = 0; i < config.maxIterations; i++) {
     if (signal?.aborted) return halted();
-    const contextLines = [
-      ...Object.entries(config.context),
-      ...Object.entries(config.dynamicContext?.({ steps }) ?? {}),
-    ].map(([label, value]) => `${label}: ${value}`);
-    const actionsLine = config.extraInstruction
-      ? `You may ONLY use these actions (${config.extraInstruction}):`
-      : 'You may ONLY use these actions:';
-    const catalogNow = config.select ? config.select({ goal, recent: history.slice(-3).map((h) => h.compact), steps }) : catalog;
-    const verbs = [
-      ...(config.discover && discoveries < MAX_DISCOVERIES
-        ? [`  {"skill":"${FIND_VERB}","args":{"need":string}} — when none of the actions below fits, describe what you need in a few words and Atlas shows you more of what it can do.`]
-        : []),
-      ...(config.proposePlan && planTries < MAX_PLAN_TRIES
-        ? [`  {"skill":"${PLAN_VERB}","args":{"summary":string,"steps":[{"skill":string,"args":object,"why":string}],"unknowns"?:string[]}} — when you understand the job well enough, END here with the plan: the exact actions, in order, with real arguments you have verified by reading. Nothing in the plan runs until the user approves it. List in "unknowns" anything you could not find out or are assuming. If something blocking is missing, use ${ASK_VERB} instead of planning around a guess.`]
-        : []),
-      ...(config.askUser && questions < MAX_QUESTIONS
-        ? [`  {"skill":"${ASK_VERB}","args":{"question":string,"options"?:string[]}} — ask instead of guessing when the goal refers to something you cannot identify ("it", "that", "those", "the file" with nothing in the goal or the recent context saying which), when two readings would do different things, or when it needs something only the user knows. Do not run a scan or change anything to find out what they meant.`]
-        : []),
-    ];
-    const prompt = [
-      `You are Atlas's ${config.role}, working step by step toward one goal.`,
-      `Goal: ${goal}`,
-      USE_RULES + ' If the goal is like that, reply {"done":true,"summary":...} saying you will not do it.',
-      UNTRUSTED_RULE,
-      ...(config.permissions ? [config.permissions] : []),
-      ...contextLines,
-      ...(config.spec ? [renderSpec(config.spec, state)] : []),
-      'Reply with JSON only, no prose. One of these shapes:',
-      '  {"done":true,"summary":string} — the goal is complete, or cannot be; explain which and why. Do not say it is complete unless a build, test or check has passed since your last change.',
-      '  {"skill":string,"args":object,"say"?:string} — one next action to take.',
-      ...verbs,
-      actionsLine,
-      catalogNow,
-      '',
-      renderHistory(history, budget, keepFull),
-    ].join('\n');
+    let action: ProposedAction;
+    const queued = queue.shift();
+    if (queued) {
+      action = queued;
+      deps.trace?.({ step: i, note: 'batched read-only call' });
+    } else {
+      const contextLines = [
+        ...Object.entries(config.context),
+        ...Object.entries(config.dynamicContext?.({ steps }) ?? {}),
+      ].map(([label, value]) => `${label}: ${value}`);
+      const actionsLine = config.extraInstruction
+        ? `You may ONLY use these actions (${config.extraInstruction}):`
+        : 'You may ONLY use these actions:';
+      const catalogNow = config.select ? config.select({ goal, recent: history.slice(-3).map((h) => h.compact), steps }) : catalog;
+      const verbs = [
+        ...(config.discover && discoveries < MAX_DISCOVERIES
+          ? [`  {"skill":"${FIND_VERB}","args":{"need":string}} — when none of the actions below fits, describe what you need in a few words and Atlas shows you more of what it can do.`]
+          : []),
+        ...(config.proposePlan && planTries < MAX_PLAN_TRIES
+          ? [`  {"skill":"${PLAN_VERB}","args":{"summary":string,"steps":[{"skill":string,"args":object,"why":string}],"unknowns"?:string[]}} — when you understand the job well enough, END here with the plan: the exact actions, in order, with real arguments you have verified by reading. Nothing in the plan runs until the user approves it. List in "unknowns" anything you could not find out or are assuming. If something blocking is missing, use ${ASK_VERB} instead of planning around a guess.`]
+          : []),
+        ...(config.askUser && questions < MAX_QUESTIONS
+          ? [`  {"skill":"${ASK_VERB}","args":{"question":string,"options"?:string[]}} — ask instead of guessing when the goal refers to something you cannot identify ("it", "that", "those", "the file" with nothing in the goal or the recent context saying which), when two readings would do different things, or when it needs something only the user knows. Do not run a scan or change anything to find out what they meant.`]
+          : []),
+      ];
+      const prompt = [
+        `You are Atlas's ${config.role}, working step by step toward one goal.`,
+        `Goal: ${goal}`,
+        USE_RULES + ' If the goal is like that, reply {"done":true,"summary":...} saying you will not do it.',
+        UNTRUSTED_RULE,
+        ...(config.permissions ? [config.permissions] : []),
+        ...contextLines,
+        ...(config.spec ? [renderSpec(config.spec, state)] : []),
+        'Reply with JSON only, no prose. One of these shapes:',
+        '  {"done":true,"summary":string} — the goal is complete, or cannot be; explain which and why. Do not say it is complete unless a build, test or check has passed since your last change.',
+        '  {"skill":string,"args":object,"say"?:string} — one next action to take.',
+        ...verbs,
+        actionsLine,
+        catalogNow,
+        '',
+        renderHistory(history, budget, keepFull),
+      ].join('\n');
 
-    let reply: string | null;
-    try {
-      reply = await untilHalted(askProvider(deps.intelligence, prompt, signal, deps.scale?.contextTokens), signal);
-    } catch (err) {
-      if (err instanceof HaltedError) return halted();
-      throw err;
-    }
-    if (!reply) {
-      return finish(
-        steps.some((s) => s.ok),
-        "I lost the connection to the AI model partway through — here's what I'd done so far.",
-        'no-provider',
-      );
-    }
-
-    deps.trace?.({ step: i, prompt, reply });
-    const parsed = parseToolCall(reply);
-    if (parsed.kind === 'invalid') {
-      malformedStreak += 1;
-      if (malformedStreak >= 2) {
+      // Native tool calling when the server reports support and the task has a shelf; otherwise (or if refused) text.
+      const provider = deps.intelligence?.active();
+      const nativeOn = nativeToolsWanted(provider, { off: deps.nativeTools === 'off', refused: nativeRefused, shelf: Boolean(config.shelf) });
+      const tools = nativeOn
+        ? agentTools(
+            (config.shelf?.() ?? []).map((id) => deps.skills.get(id)).filter((k): k is NonNullable<typeof k> => Boolean(k)),
+            { find: Boolean(config.discover && discoveries < MAX_DISCOVERIES), ask: Boolean(config.askUser && questions < MAX_QUESTIONS), plan: Boolean(config.proposePlan && planTries < MAX_PLAN_TRIES) },
+          )
+        : undefined;
+      let asked: AgentReply;
+      try {
+        asked = await untilHalted(askAgent(deps.intelligence, prompt, signal, deps.scale?.contextTokens, tools), signal);
+        if (tools && asked.error && /unsupported|tool/i.test(asked.error) && !asked.calls.length) {
+          // The server will not take tools: ask again the plain way, and stay there for this task.
+          nativeRefused = true;
+          deps.trace?.({ step: i, note: `native tools refused (${asked.error}); using text` });
+          asked = await untilHalted(askAgent(deps.intelligence, prompt, signal, deps.scale?.contextTokens, undefined), signal);
+        }
+      } catch (err) {
+        if (err instanceof HaltedError) return halted();
+        throw err;
+      }
+      const reply = asked.text;
+      const native: NativeCalls = tools ? readCalls(asked.calls) : { kind: 'none' };
+      if (!reply && native.kind === 'none') {
         return finish(
           steps.some((s) => s.ok),
-          "I couldn't turn that into a clear next step, twice in a row — stopping rather than guessing.",
-          'malformed',
+          "I lost the connection to the AI model partway through — here's what I'd done so far.",
+          'no-provider',
         );
       }
-      const hint =
-        parsed.reason === 'truncated'
-          ? 'It was cut off — send ONE short JSON object.'
-          : parsed.reason === 'bad-arguments'
-            ? `${parsed.detail} — "args" must be a JSON object.`
-            : "It wasn't a single valid JSON action — try again.";
-      history.push({ full: `(Your last reply was not usable: ${hint})`, compact: '(an unusable reply)' });
-      continue;
+
+      deps.trace?.({ step: i, prompt, reply: reply ?? '', ...(native.kind === 'calls' ? { note: `native tool call(s): ${1 + native.rest.length}` } : {}) });
+      const parsed: ToolCallParse =
+        native.kind === 'calls'
+          ? { kind: 'action', action: native.first, notes: [] }
+          : native.kind === 'invalid'
+            ? { kind: 'invalid', reason: 'not-an-action', detail: native.detail }
+            : parseToolCall(reply ?? '');
+      if (parsed.kind === 'invalid') {
+        malformedStreak += 1;
+        if (malformedStreak >= 2) {
+          return finish(
+            steps.some((s) => s.ok),
+            "I couldn't turn that into a clear next step, twice in a row — stopping rather than guessing.",
+            'malformed',
+          );
+        }
+        const hint =
+          parsed.reason === 'truncated'
+            ? 'It was cut off — send ONE short JSON object.'
+            : parsed.reason === 'bad-arguments'
+              ? `${parsed.detail} — "args" must be a JSON object.`
+              : "It wasn't a single valid JSON action — try again.";
+        history.push({ full: `(Your last reply was not usable: ${hint})`, compact: '(an unusable reply)' });
+        continue;
+      }
+      malformedStreak = 0;
+      action = parsed.action;
+      // More than one call in the reply. They run together only if EVERY one is provably read-only and batching is on;
+      // otherwise only the first runs (one change per turn) and the model is told the rest did not.
+      if (native.kind === 'calls' && (native.rest.length || native.dropped)) {
+        const all = [native.first, ...native.rest];
+        const together =
+          deps.batchReads === true &&
+          native.dropped === 0 &&
+          all.every((a) => !a.done && a.skill && config.allow(a.skill, deps.skills.get(a.skill)?.domain ?? '') && isBatchable(deps.skills.get(a.skill), (a.args ?? {}) as SkillArgs));
+        if (together) {
+          queue.push(...native.rest);
+          history.push({ full: `(You sent ${all.length} read-only calls together; they run one after the other and each result follows.)`, compact: `(${all.length} reads together)` });
+        } else {
+          const n = native.rest.length + native.dropped;
+          history.push({ full: `(Only your first action runs this turn: one change per turn. The other ${n} call${n === 1 ? ' was' : 's were'} NOT run; send ${n === 1 ? 'it' : 'them'} again, one at a time, if still needed.)`, compact: `(${n} extra call${n === 1 ? '' : 's'} not run)` });
+        }
+      }
     }
-    malformedStreak = 0;
-    const action: ProposedAction = parsed.action;
 
     if (action.done) {
       const summary =

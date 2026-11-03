@@ -309,6 +309,8 @@ export async function runUniversalTask(
       verifyProjectChanges: false,
       context: extra.context ? { 'Earlier in this conversation': extra.context } : {},
       allow: (skillId) => offered.has(skillId) && !DENY.has(skillId) && mayRun(skillId),
+      // What native tool calling may name this step: exactly what the text catalog offers, nothing wider.
+      shelf: () => [...offered].filter((id) => !DENY.has(id) && mayRun(id)),
       vet: (skillId, args, g) => vetDestructive(deps.skills.get(skillId), args, g),
       // "Done" is checked against the executor's record. Up to twice the model is sent back to do the missing part
       // or to say what blocks it; the report then states what is and is not done whatever it answers.
