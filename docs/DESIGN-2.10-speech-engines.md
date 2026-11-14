@@ -80,3 +80,61 @@ per new command. TS: Settings lists only installed engines, shows size and reaso
 1. Approve the `SpeechEngine` trait refactor (no behaviour change) as the first step?
 2. Approve the Qwen3-TTS **measurement spike** (downloads about 1-2 GB of model files to D:, not C:)?
 3. Installer: one page "Speech engine" with Piper always included, Kokoro default-checked, Qwen3-TTS unchecked?
+
+## Spike result: Qwen3-TTS on CPU (2026-11-07) — measured, not listened to
+
+Setup: `qwentts.cpp` built CPU-only (the Vulkan SDK installer needs administrator rights and was not run; see PLAN-2.10.md).
+Dev machine (Zen 3, 16 cores). Q8_0 models, speaker `ryan`, English, three fixed sentences, each run a cold process, so
+**wall time includes model load**. One run per cell. Audio length is computed from the WAV size (24 kHz mono 16-bit).
+
+| Model | Sentence | Wall s | Audio s | RTF | Peak MB |
+|---|---|---|---|---|---|
+| 0.6B | 1 (short) | 16.6 | 8.3 | 1.99 | 2024 |
+| 0.6B | 2 | 7.7 | 6.2 | 1.25 | 1992 |
+| 0.6B | 3 | 9.4 | 8.3 | 1.13 | 1816 |
+| 1.7B | 1 (short) | 17.5 | 3.5 | 4.96 | 2046 |
+| 1.7B | 2 | 17.1 | 10.0 | 1.71 | 1673 |
+| 1.7B | 3 | 12.9 | 7.0 | 1.85 | 1807 |
+
+Against the decision rule (first-sentence latency under about 2 s and RTF below 1.0): **it fails on CPU.** Every run is
+slower than real time and the first sentence takes 7-17 s including load. Caveats: cold load is counted in every row, so a
+resident engine would do better than these numbers; the audio lengths look odd (the 6-word sentence 1 produced 8.3 s of audio
+on 0.6B and 3.5 s on 1.7B), so the output may contain padding or a stray tail, and **nobody has listened to the WAVs**
+(`D:\Dev\Tools\Qwen3TTSSpike\results-Cpu\`). Quality is therefore unjudged. Memory is about 2 GB either way, versus Kokoro's
+small footprint.
+
+## Spike result: Qwen3-TTS on Vulkan GPU (2026-11-13) — measured, not listened to
+
+Same script, sentences, models and speaker as the CPU run; `qwentts.cpp` 5916bf7 built with `-DGGML_VULKAN=ON` against the
+LunarG SDK (installed by Brandon into `D:\Dev\Tools\VulkanSDK`; the script's SDK lookup was fixed for a root install). The
+log confirms `Talker backend: Vulkan0` = **AMD Radeon RX 7800 XT**. One run per cell, each a cold process. "Synth" is the
+tool's own `[Perf] Total` (generation only, load excluded); "Wall" includes process start and model load.
+
+| Model | Sentence | Wall s | Synth s | Audio s | RTF wall | RTF synth | First audio (TTFA) | Code predictor ms/frame | Peak MB |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.6B | 1 (short) | 19.9 | 10.0 | 5.5 | 3.61 | 1.80 | 4,317 ms (first ever run) | 78.7 | 1968 |
+| 0.6B | 2 | 11.1 | 9.7 | 12.0 | 0.93 | **0.81** | 119 ms | 59.8 | 1865 |
+| 0.6B | 3 | 9.2 | 7.8 | 9.7 | 0.95 | **0.81** | 126 ms | 59.9 | 1864 |
+| 1.7B | 1 (short) | 15.3 | 3.0 | 2.9 | 5.32 | 1.04 | 137 ms | 61.7 | 2036 |
+| 1.7B | 2 | 8.2 | 5.8 | 6.6 | 1.24 | **0.88** | 144 ms | 63.7 | 1878 |
+| 1.7B | 3 | 7.1 | 5.0 | 5.6 | 1.26 | **0.89** | 120 ms | 63.9 | 1862 |
+
+What this says:
+- **Warm, on this GPU, it is just faster than real time** (synthesis RTF 0.81-0.89) with first audio in ~120-145 ms. Cold, it is
+  not: load costs ~1.4-12 s per process (the very first run also paid shader compilation).
+- **The bottleneck is not the big model.** The talker decodes at ~3 ms/frame on the GPU; the small 5-layer code predictor takes
+  ~60 ms/frame, over 90% of the time, and is *slower* here than in the CPU build (~35 ms/frame on 0.6B sentence 2). It is
+  probably being dispatched as many tiny GPU kernels. That is an upstream `qwentts.cpp` matter (or a flag we have not found),
+  not something Atlas can fix by itself; if the predictor ran at CPU speed on a GPU talker, RTF would be roughly 0.5.
+- The 1.7B model costs little extra on the GPU (same predictor), so "1.7B on GPU" and "0.6B on GPU" are close.
+- Against the decision rule (first sentence under ~2 s, RTF below 1.0): **passes only as a resident engine on a capable GPU**,
+  and with almost no margin. Not on CPU, not cold, not on a mid-range CPU-only PC.
+- Audio lengths still look inconsistent between sizes (sentence 1: 5.5 s on 0.6B, 2.9 s on 1.7B), so padding/tail is still a
+  question. **Nobody has listened to the WAVs** (`D:\Dev\Tools\Qwen3TTSSpike\results-Vulkan\`); quality is unjudged.
+
+Conclusion: at most an optional "needs a capable GPU" engine, kept resident, after a listening test and after the predictor
+speed is understood. Still not wired in, not advertised.
+
+Conclusion (CPU run): Qwen3-TTS is not viable as a CPU default. It stays out of the installer and the site. Worth re-measuring on
+the Vulkan GPU build (needs the SDK installed from an administrator terminal) and with the model kept resident, and Brandon
+should listen to the WAVs before any quality claim. The `SpeechEngine` trait needs no change either way.

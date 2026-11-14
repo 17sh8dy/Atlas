@@ -60,6 +60,7 @@ import {
 import type { HaltSignal, ReviewPayload, SketchPayload } from '@atlas/core';
 import { describeProviderFailure } from './cloud-limits';
 import { ModelGateway } from './gateway/plan';
+import type { Route } from './gateway/route';
 import { Bus } from './bus';
 import { Grammar, quotedTexts, waitForOpenedApps } from './planner/grammar';
 import { Executor } from './planner/executor';
@@ -78,7 +79,7 @@ import { resultRows } from './skills/web-search-skills';
 import { gatherEvidence } from './web/pipeline';
 import { buildEvidencePrompt, formatEvidenceFallback, formatEvidenceFooter } from './web/evidence';
 import { refusalFor, screenRequest } from './safety/content-policy';
-import { fenceUntrusted } from './web/untrusted';
+import { ShortTermMemory, type RecordedStep, type ShortTermSnapshot } from './memory/short-term';
 import { USE_RULES } from './safety/use-rules';
 import { normalizeRequest } from './text/normalize';
 import { buildSentenceFor, isBuildItRedirect, openTargetOf } from './text/build-redirect';
@@ -194,9 +195,6 @@ export const LOOKUP_ASK =
 const BARE_REFERENCE = /^\s*(?:please\s+)?(?:[a-z]+)\s+(?:it|this|that|them|those|these)(?:\s+(?:up|out|off|away|now|again|please|for me))*\s*[.!]*$/i;
 const LOOKUP_REPLY = /^\s*LOOKUP:\s*(.+)/i;
 
-/** How long the previous task stays available to a follow-up, and how much of what it found is kept. */
-const TASK_MEMORY_MS = 30 * 60 * 1000;
-const TASK_MEMORY_CHARS = 1500;
 /**
  * A short follow-up that only makes sense with the previous request: "fix that", "what does it say?", "actually,
  * call it ideas.txt instead", "now run the tests". Only consulted when no rule understood the sentence on its own.
@@ -234,6 +232,11 @@ export interface EngineOptions {
    * means those rules never have anything to resolve, not an error.
    */
   working?: WorkingMemory;
+  /**
+   * This conversation's short-term memory (2.10). Defaults to a fresh one per Engine. Never persisted; see
+   * `memory/short-term.ts`.
+   */
+  shortTerm?: ShortTermMemory;
   /**
    * Read at the moment each plan runs, not captured at construction — cycling
    * modes (Shift+Tab) has to take effect on the very next thing Atlas does,
@@ -280,6 +283,12 @@ export interface EngineOptions {
      * that follows is the approval. Absent: the old card is shown, as before.
      */
     planFirstExplores?: () => boolean;
+    /**
+     * The highest route the one-shot planner may use (`gateway/route.ts`). It can only LOWER the route the model's
+     * capabilities allow (tools > schema > text), never raise it. Absent: capabilities decide, as before. For
+     * per-model measurement, and a way to keep a model off a route it handles worse.
+     */
+    plannerRouteCeiling?: () => Route | undefined;
   };
 }
 
@@ -332,7 +341,9 @@ export class Engine {
    * understood. Atlas's own record (the request, the steps that ran, what they reported), never the model's claims
    * alone, and it expires: a follow-up an hour later is a new conversation.
    */
-  private lastTask: { request: string; ran: string[]; found: string; at: number } | null = null;
+  private readonly shortTerm: ShortTermMemory;
+  /** This request's number in the conversation's short-term memory (0 = none yet). */
+  private currentRequest = 0;
 
   constructor(options: EngineOptions) {
     this.skills = options.skills;
@@ -343,6 +354,7 @@ export class Engine {
     this.agentRuns = options.agentRuns;
     this.threshold = options.confidenceThreshold ?? 0.5;
     this.working = options.working ?? new WorkingMemory();
+    this.shortTerm = options.shortTerm ?? new ShortTermMemory();
     this.phrasing = createPhrasing(options.voice);
     this.atlasName = options.voice?.atlasName?.trim() || 'Atlas';
     this.userName = options.voice?.userName?.trim() || undefined;
@@ -354,8 +366,8 @@ export class Engine {
           ? ATLAS_ROLE_META[role]?.style
           : undefined;
     this.executor = new Executor(this.skills, this.phrasing);
-    this.gateway = new ModelGateway(this.skills, { useRules: USE_RULES });
     this.routing = options.routing ?? {};
+    this.gateway = new ModelGateway(this.skills, { useRules: USE_RULES, routeCeiling: () => this.routing.plannerRouteCeiling?.() });
     this.getExecutionMode = options.getExecutionMode ?? (() => DEFAULT_EXECUTION_MODE);
     this.isPreapproved = options.isPreapproved;
     this.probes = options.probes;
@@ -436,40 +448,44 @@ export class Engine {
     }
   }
 
-  /** Keep what a request did, for a follow-up that refers back to it (`lastTask`). */
-  private rememberTask(request: string, plan: Plan, outcome: PlanOutcome): void {
-    const line = (ok: boolean, skill: string, args: SkillArgs) => {
-      const target = Object.values(args ?? {}).find((v) => typeof v === 'string' && v) ?? '';
-      return `${ok ? '' : '(failed) '}${skill}${target ? ` ${String(target).slice(0, 200)}` : ''}`;
-    };
+  /**
+   * Keep what a request did in the conversation's short-term memory, for a follow-up that refers back to it. Atlas's
+   * own record: the arguments of the steps that ran and what each reported, never the model's claims.
+   */
+  private rememberTask(_request: string, plan: Plan, outcome: PlanOutcome): void {
     // An agent task's own record of each step (full paths and all), rather than the one `agent.solve` step around it.
     const agentSteps = outcome.outcomes.flatMap((o) => {
-      const steps = (o.data as { steps?: Array<{ skill: string; args: SkillArgs; ok: boolean }> } | undefined)?.steps;
+      const steps = (o.data as { steps?: Array<{ skill: string; args: SkillArgs; ok: boolean; summary?: string; verified?: 'confirmed' | 'unconfirmed' }> } | undefined)?.steps;
       return o.skill === 'agent.solve' && Array.isArray(steps) ? steps : [];
     });
-    const ran = agentSteps.length
-      ? agentSteps.map((st) => line(st.ok, st.skill, st.args))
-      : outcome.outcomes.map((o, i) => line(o.ok, o.skill, plan.steps[i]?.args ?? {}));
-    const found = outcome.outcomes
-      .map((o) => o.message ?? o.error ?? '')
-      .filter(Boolean)
-      .join('\n')
-      .slice(0, TASK_MEMORY_CHARS);
-    this.lastTask = { request: request.slice(0, 400), ran: ran.slice(0, 12), found, at: Date.now() };
+    const steps: RecordedStep[] = agentSteps.length
+      ? agentSteps.map((st) => ({ skill: st.skill, args: st.args, ok: st.ok, report: st.summary, ...(st.verified ? { verified: st.verified } : {}) }))
+      : outcome.outcomes.map((o, i) => ({ skill: o.skill, args: plan.steps[i]?.args ?? {}, ok: o.ok, report: o.message, error: o.error }));
+    this.shortTerm.recordSteps(steps);
+    // An agent task that stopped before the end leaves something open.
+    for (const o of outcome.outcomes) {
+      const data = o.data as { stoppedBecause?: string; goal?: string } | undefined;
+      if (o.skill === 'agent.solve' && data?.stoppedBecause && data.stoppedBecause !== 'done' && data.stoppedBecause !== 'planned') {
+        const goal = String(plan.steps[0]?.args?.goal ?? '').trim();
+        this.shortTerm.recordOpen(`“${goal.slice(0, 120)}” stopped before the end (${data.stoppedBecause})`);
+      }
+    }
   }
 
-  /** The previous task as context for a follow-up, or null when there is none (or it is too old). */
+  /** Earlier in this conversation, as context for a follow-up, or null when there is nothing recent. */
   private previousTask(): string | null {
-    const t = this.lastTask;
-    if (!t || Date.now() - t.at > TASK_MEMORY_MS) return null;
-    return [
-      `This continues the previous request: “${t.request}”.`,
-      t.ran.length ? `What ran then: ${t.ran.join('; ')}.` : '',
-      // What the steps reported can contain a file's or a page's own text, so it is fenced like any tool output.
-      t.found ? `What it found or reported (Atlas's record):\n${fenceUntrusted('previous request', t.found)}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
+    return this.shortTerm.render({ forRequest: this.currentRequest });
+  }
+
+  /** What Atlas is keeping in mind right now (for "what are you keeping in mind?" and the app's panel). */
+  shortTermMemory(): ShortTermSnapshot {
+    return this.shortTerm.snapshot();
+  }
+
+  /** Forget this conversation's short-term memory (Clear conversation, "forget that"). */
+  clearShortTermMemory(): void {
+    this.shortTerm.clear();
+    this.working.clear();
   }
 
   /** Remember what just ran, so it can be repeated or put back. */
@@ -498,6 +514,8 @@ export class Engine {
 
     const controller = new HaltController();
     this.live.add(controller);
+    // A new request in this conversation's short-term memory. Follow-ups a skill hands over (`followUp`) are part of it.
+    this.currentRequest = this.shortTerm.beginRequest(raw);
     try {
       return await this.askWith(raw, io, controller.signal, options);
     } catch (err) {
@@ -692,7 +710,10 @@ export class Engine {
       if (outcome.halted) throw new HaltedError();
       this.remember(matched, outcome);
       this.rememberTask(understood, matched, outcome);
-      if (notDone.length) io.say(`I only did the first part. I haven't done: ${notDone.map((c) => `“${c}”`).join(', ')}.`);
+      if (notDone.length) {
+        io.say(`I only did the first part. I haven't done: ${notDone.map((c) => `“${c}”`).join(', ')}.`);
+        for (const c of notDone) this.shortTerm.recordOpen(c);
+      }
       const next = this.followUpOf(outcome);
       if (next) return this.followUp(next, io, signal, options);
       return { ok: outcome.ok, mode: 'command', plan: matched, outcome };
@@ -739,7 +760,10 @@ export class Engine {
       }
       if (proposed) {
         const outcome = await this.executor.run(proposed, ctx, this.executorOptions(signal));
-        if (leftOver.length) io.say(`I only did the first part. I haven't done: ${leftOver.map((c) => `“${c}”`).join(', ')}.`);
+        if (leftOver.length) {
+          io.say(`I only did the first part. I haven't done: ${leftOver.map((c) => `“${c}”`).join(', ')}.`);
+          for (const c of leftOver) this.shortTerm.recordOpen(c);
+        }
         this.bus.emit('engine:done', { mode: 'command', plan: proposed, outcome });
         if (outcome.halted) throw new HaltedError();
         this.remember(proposed, outcome);

@@ -13,7 +13,8 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { CapabilityName, FindFilesQuery, Platform, WebPage, WebSearchResult } from '@atlas/core';
+import { spawnSync } from 'node:child_process';
+import type { CapabilityName, DevSystem, DevTool, FindFilesQuery, Platform, ProjectInfo, ToolResult, WebPage, WebSearchResult } from '@atlas/core';
 import { diskPlatform } from '../helpers/disk-platform';
 
 export interface FixturePage {
@@ -202,6 +203,63 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
         .map((f) => ({ path: f, name: basename(f), sizeBytes: statSync(f).size, isDir: false, modifiedAt: statSync(f).mtimeMs }));
       const limit = q.limit ?? 200;
       return { items: items.slice(0, limit), total: items.length, truncated: items.length > limit };
+    },
+    // Which ecosystems a folder holds, from marker files only (as `devtools.rs` does).
+    detectProject: async (cwd: string): Promise<ProjectInfo> => {
+      const dir = inside(cwd);
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`No such folder: ${cwd}`);
+      const has = (name: string) => existsSync(join(dir, name));
+      const systems: DevSystem[] = [];
+      let npmScripts: string[] = [];
+      if (has('package.json')) {
+        systems.push(has('pnpm-lock.yaml') ? 'pnpm' : 'npm');
+        try {
+          npmScripts = Object.keys((JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {});
+        } catch {
+          npmScripts = [];
+        }
+      }
+      if (has('Cargo.toml')) systems.push('cargo');
+      if (has('CMakeLists.txt')) systems.push('cmake');
+      if (has('Makefile')) systems.push('make');
+      if (has('pytest.ini') || has('pyproject.toml')) systems.push('pytest');
+      return { root: dir, systems, npmScripts, isGitRepo: has('.git'), cmakeConfigured: has('build/CMakeCache.txt') };
+    },
+    // Only Node tools run, and only as `node <file inside the sandbox>` under Node's permission model: file access is
+    // limited to the sandbox root and child processes / workers / native addons are refused. The code run may have been
+    // written by the model under test, so the confinement is enforced by Node itself, not by trusting the code.
+    runDevTool: async (cwd: string, tool: DevTool, arg?: string): Promise<ToolResult> => {
+      const dir = inside(cwd);
+      const refuse = (why: string): ToolResult => ({ ok: false, stdout: '', stderr: why, exitCode: null, truncated: false });
+      let file: string | undefined;
+      if (tool === 'node-run') {
+        file = arg;
+      } else if (tool === 'npm-test' || tool === 'npm-run' || tool === 'pnpm-test' || tool === 'pnpm-run') {
+        const script = tool.endsWith('-test') ? 'test' : arg || 'build';
+        let scripts: Record<string, string> = {};
+        try {
+          scripts = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
+        } catch {
+          return refuse(`No package.json in ${cwd}.`);
+        }
+        const line = scripts[script];
+        if (!line) return refuse(`npm error Missing script: "${script}"`);
+        const m = /^node\s+([\w./\\-]+)$/.exec(line.trim());
+        if (!m) return refuse(`The eval sandbox only runs "node <file>" scripts, not: ${line}`);
+        file = m[1];
+      } else {
+        return refuse(`${tool} is not available in the eval sandbox.`);
+      }
+      if (!file) return refuse('No file to run.');
+      const target = inside(isAbsolute(file) ? file : join(dir, file));
+      const run = spawnSync(process.execPath, ['--permission', `--allow-fs-read=${root}`, `--allow-fs-write=${root}`, target], {
+        cwd: dir,
+        encoding: 'utf8',
+        timeout: 15_000,
+        maxBuffer: 256 * 1024,
+        windowsHide: true,
+      });
+      return { ok: run.status === 0, stdout: run.stdout ?? '', stderr: run.stderr ?? (run.error ? String(run.error.message) : ''), exitCode: run.status, truncated: false };
     },
     // Nothing is reclaimable in a sandbox: the scan finds nothing, as a clean machine would.
     cleanupScan: async (kind: string) => ({ kind, folder: root, files: 0, bytes: 0, largest: [], truncated: false, recoverable: true }),

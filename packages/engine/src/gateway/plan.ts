@@ -36,7 +36,7 @@ import type {
   SkillArgs,
 } from '@atlas/core';
 import { jsonObjectsIn } from '../agent/tool-call';
-import { chooseRoute, type Route } from './route';
+import { capRoute, chooseRoute, type Route } from './route';
 import {
   DISCOVERY_TOOL,
   MAX_TOOLS,
@@ -57,6 +57,8 @@ export interface GatewayOptions {
   /** The standing rules about what Atlas will not help with (`USE_RULES`). Same text on every route. */
   useRules: string;
   maxTools?: number;
+  /** The highest route to use (see `capRoute`); read per plan so a setting change applies at once. */
+  routeCeiling?: () => Route | undefined;
 }
 
 export type GatewayOutcome =
@@ -140,7 +142,7 @@ export class ModelGateway {
         )
       : null;
     const caps: ModelCapabilities | null = refreshed ?? provider.capabilities?.() ?? null;
-    let route: Route = chooseRoute(caps);
+    let route: Route = capRoute(chooseRoute(caps), this.options.routeCeiling?.());
     const max = this.options.maxTools ?? MAX_TOOLS;
     let selected = selectSkills(this.catalog.available(), request, max);
     let discovered = false;

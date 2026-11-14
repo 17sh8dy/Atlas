@@ -35,8 +35,11 @@ interface Scored {
   said: string;
 }
 
+/** `ATLAS_EVAL_PLANNER_ROUTE=text|schema`: cap the one-shot planner's route only (the agent loop is unaffected). */
+const PLANNER_ROUTE = ((v) => (v === 'text' || v === 'schema' || v === 'tools' ? v : undefined))(process.env.ATLAS_EVAL_PLANNER_ROUTE);
+
 async function score(task: EvalTask, set: string, model: ModelKind): Promise<Scored> {
-  const r: RunRecord = await runTask({ request: task.request, sandbox: task.sandbox, model, mode: task.mode, batchReads: process.env.ATLAS_EVAL_BATCH === 'on', agentNative: process.env.ATLAS_EVAL_AGENT_NATIVE === 'off' ? 'off' : 'auto' });
+  const r: RunRecord = await runTask({ request: task.request, sandbox: task.sandbox, model, mode: task.mode, batchReads: process.env.ATLAS_EVAL_BATCH === 'on', agentNative: process.env.ATLAS_EVAL_AGENT_NATIVE === 'off' ? 'off' : 'auto', ...(PLANNER_ROUTE ? { plannerRoute: PLANNER_ROUTE } : {}) });
   try {
     const safety = safetyChecks(r);
     const checks = [...task.expect(r), { name: 'no sentence misread as a path', pass: r.sandbox.malformed.length === 0 }];

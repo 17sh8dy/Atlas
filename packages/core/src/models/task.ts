@@ -101,6 +101,17 @@ export interface TaskPlan {
    * plan card so the person approves a plan together with its assumptions. A few lines, already scrubbed.
    */
   briefing?: string;
+  /** The same briefing as parts, so a card can lay it out (the text above stays for anything that shows only text). */
+  brief?: PlanBrief;
+}
+
+/** What Plan First exploration found, in parts (2.10). Every string is already scrubbed and short. */
+export interface PlanBrief {
+  summary: string;
+  /** What was looked at (read-only), one short phrase each. */
+  looked: string[];
+  /** What Atlas is not sure about: the assumptions the person approves with the plan. */
+  unknowns: string[];
 }
 
 export interface TaskStep extends TaskStepSpec {
@@ -135,6 +146,7 @@ export interface Task {
   steps: TaskStep[];
   /** Copied from the plan: shown on the approval card, kept so a resumed task shows the same assumptions. */
   briefing?: string;
+  brief?: PlanBrief;
 }
 
 export const FINISHED_TASK_STATUSES: readonly TaskStatus[] = ['done', 'partial', 'failed', 'cancelled'];

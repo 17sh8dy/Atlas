@@ -27,6 +27,13 @@ export function chooseRoute(caps: ModelCapabilities | null | undefined): Route {
   return 'text';
 }
 
+const RANK: Record<Route, number> = { text: 0, schema: 1, tools: 2 };
+
+/** `route`, lowered to `ceiling` if it is above it. A ceiling never raises a route. */
+export function capRoute(route: Route, ceiling: Route | undefined): Route {
+  return ceiling && RANK[ceiling] < RANK[route] ? ceiling : route;
+}
+
 /** One step down, after a model or server refused the constraint. `null` when there is no lower. */
 export function downgrade(route: Route): Route | null {
   if (route === 'tools') return 'schema';

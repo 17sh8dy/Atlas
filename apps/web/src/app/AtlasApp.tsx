@@ -1053,6 +1053,9 @@ function Ready({
             stopKey={stopKey}
             halted={atlas.halt !== null}
             onResume={() => void atlas.resume()}
+            interruptedRun={atlas.interruptedRun}
+            onResumeInterrupted={atlas.resumeInterrupted}
+            onDismissInterrupted={atlas.dismissInterrupted}
             activeRun={activeRun}
             draft={draft.current}
             onDraftChange={onDraftChange}

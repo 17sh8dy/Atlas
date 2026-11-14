@@ -49,9 +49,52 @@ function add(into: Map<string, number>, name: string, n = 1) {
   if (n > 0) into.set(name, (into.get(name) ?? 0) + n);
 }
 
+/**
+ * How an agent run ended (P5, docs/PLAN-2.10.md), as one of a closed set of counter names. The stop reason is read
+ * from a closed list; anything else counts as nothing, so the agent's report can never put a word of its own here.
+ */
+const AGENT_END: Record<string, string> = {
+  done: 'agent.finished',
+  budget: 'agent.blocked',
+  'repeated-failure': 'agent.blocked',
+  malformed: 'agent.blocked',
+  'needs-input': 'agent.asked',
+  declined: 'agent.stopped',
+  halted: 'agent.stopped',
+  planned: 'agent.planned',
+};
+
+/**
+ * Counters for one run of the agent (`agent.*` skills), from the shape of its report only: how it ended, how many
+ * steps it took, and how many of those Atlas confirmed by reading the machine back. Never a goal, a step's skill,
+ * arguments, summaries or the message. Empty when the data is not an agent report.
+ */
+export function metricsForAgent(skill: string, data: unknown): Metric[] {
+  if (!skill.startsWith('agent.') || !data || typeof data !== 'object') return [];
+  const d = data as { stoppedBecause?: unknown; ok?: unknown; steps?: unknown };
+  if (typeof d.stoppedBecause !== 'string') return [];
+  const m = new Map<string, number>();
+  add(m, 'agent.tasks');
+  // Own keys only: "constructor" or "__proto__" must not reach a counter name through the object's prototype.
+  const end = Object.hasOwn(AGENT_END, d.stoppedBecause) ? AGENT_END[d.stoppedBecause] : undefined;
+  // "done" that Atlas could not stand behind (a project still failing its checks) is not a finished task.
+  if (end === 'agent.finished') add(m, d.ok === true ? 'agent.finished' : 'agent.blocked');
+  else if (end === 'agent.planned') {
+    add(m, 'agent.planned');
+    // A Plan First plan that was approved and ran to the end.
+    if (d.ok === true) add(m, 'agent.finished');
+  } else if (end) add(m, end);
+  if (Array.isArray(d.steps)) {
+    add(m, 'agent.steps', d.steps.length);
+    add(m, 'agent.steps_verified', d.steps.filter((s) => (s as { verified?: unknown } | null)?.verified === 'confirmed').length);
+  }
+  return [...m.entries()];
+}
+
 export function metricsForPlan(plan: PlanOutcome): Metric[] {
   const m = new Map<string, number>();
   for (const step of plan.outcomes) {
+    for (const [k, n] of metricsForAgent(step.skill, step.data)) add(m, k, n);
     if (step.ok) {
       add(m, 'actions.done');
       add(m, areaOf(step.skill));

@@ -40,6 +40,8 @@ import { Transcript } from '../components/Transcript';
 import { HomeBackdrop } from '../effects/HomeBackdrop';
 import { CapabilityCards } from '../components/CapabilityCards';
 import { RecentActivity } from '../components/RecentActivity';
+import { ResumeRow } from '../components/ResumeRow';
+import type { InterruptedRun } from '../components/resume-row';
 import type { Entry } from '../atlas/useAtlas';
 import { useWheelSpeed } from '../atlas/useWheelSpeed';
 
@@ -94,6 +96,10 @@ interface Props {
   /** The unsent text, kept by the shell so a trip to Settings doesn't lose it — see `Composer`. */
   draft?: string;
   onDraftChange?(text: string): void;
+  /** An agent task that stopped part-way (2.10): shown as a Resume row above the composer while Atlas is idle. */
+  interruptedRun?: InterruptedRun | null;
+  onResumeInterrupted?(): void;
+  onDismissInterrupted?(): void;
 }
 
 export function Conversation({
@@ -129,6 +135,9 @@ export function Conversation({
   activeRun,
   draft,
   onDraftChange,
+  interruptedRun,
+  onResumeInterrupted,
+  onDismissInterrupted,
 }: Props) {
   // A Home card was clicked: its starter text (possibly '') goes into the
   // composer and takes focus. `at` forces the effect in `Composer` to fire
@@ -163,6 +172,10 @@ export function Conversation({
       </div>
 
       {shareBar}
+
+      {interruptedRun && !busy && !halted && onResumeInterrupted && onDismissInterrupted && (
+        <ResumeRow run={interruptedRun} onResume={onResumeInterrupted} onDismiss={onDismissInterrupted} />
+      )}
 
       <Composer
         onSubmit={onAsk}

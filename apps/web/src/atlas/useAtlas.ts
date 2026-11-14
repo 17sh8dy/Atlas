@@ -144,8 +144,9 @@ import {
   type FileJournal,
   type JournalBatch,
 } from '@atlas/engine';
-import type { CapabilityName, ConfirmOptions, PresencePreferences, ReviewPayload, SketchPayload } from '@atlas/core';
+import type { CapabilityName, ConfirmOptions, PlanBrief, PresencePreferences, ReviewPayload, SketchPayload } from '@atlas/core';
 import { DEFAULT_PRESENCE, maySpeakUnprompted } from '@atlas/core';
+import type { InterruptedRun } from '../components/resume-row';
 
 const FILE_JOURNAL_KEY = 'atlas.file-journal';
 
@@ -177,6 +178,9 @@ export interface Entry {
   noLabel?: string;
   yesNote?: string;
   noNote?: string;
+  /** Plan First approval cards: the exploration brief in parts, and the steps (see `ConfirmOptions`). */
+  planBrief?: PlanBrief;
+  planSteps?: string;
   /** `halted` entries: what stopped Atlas. */
   source?: HaltSource;
   /** `steps` entries: what a multi-step run actually did, one row per step. */
@@ -515,6 +519,21 @@ export function useAtlas(
   const taskStore = useMemo(() => new TaskStore(storage), [storage]);
   // 2.10 Phase 3: where an interrupted agent task is kept (scrubbed; expires) so "resume my task" can pick it up.
   const agentRunStore = useMemo(() => new AgentRunStore(storage), [storage]);
+  // The "Resume" row: the latest interrupted agent task, re-read whenever Atlas goes idle (a run that just stopped).
+  const [interruptedRun, setInterruptedRun] = useState<InterruptedRun | null>(null);
+  const refreshInterrupted = useCallback(() => {
+    void agentRunStore
+      .resumable()
+      .then((r) =>
+        setInterruptedRun(
+          r ? { id: r.id, goal: r.goal, steps: r.steps.length, updatedAt: r.updatedAt, ...(r.stoppedBecause ? { stoppedBecause: r.stoppedBecause } : {}) } : null,
+        ),
+      )
+      .catch(() => setInterruptedRun(null));
+  }, [agentRunStore]);
+  useEffect(() => {
+    if (!busy) refreshInterrupted();
+  }, [busy, refreshInterrupted]);
   const taskKernelRef = useRef<TaskKernel | null>(null);
   const taskHandle = useMemo(
     () => ({
@@ -1452,7 +1471,12 @@ export function useAtlas(
     [engine, io, resume],
   );
 
-  const clear = useCallback(() => setEntries([]), []);
+  // Clear conversation also clears what Atlas is keeping in mind about it (2.10 short-term memory): a follow-up after
+  // clearing must not resolve "it" against something no longer on screen.
+  const clear = useCallback(() => {
+    setEntries([]);
+    engine.clearShortTermMemory();
+  }, [engine]);
 
   /**
    * Put text on the clipboard for the UI.
@@ -1530,6 +1554,16 @@ export function useAtlas(
     watches: watchManager,
     /** The task books and Cancel — for Settings → Tasks. */
     tasks: taskHandle,
+    /** The latest agent task that stopped part-way, for the Resume row (null when there is none). */
+    interruptedRun,
+    /** Picks it up: the engine asks first, with its own card. */
+    resumeInterrupted: () => void ask('resume my task'),
+    /** Forgets the stored record (nothing on the machine is touched). */
+    dismissInterrupted: () => {
+      if (!interruptedRun) return;
+      setInterruptedRun(null);
+      void agentRunStore.remove(interruptedRun.id).finally(refreshInterrupted);
+    },
     /** Saved setups — for Settings → Setups. */
     setups: setupStore,
     greeting: phrasing.greeting(),

@@ -555,6 +555,9 @@ export async function runAgentTask(
   const failed = new Set<string>();
   const failures = new Map<string, number>();
   const taint = new Set<string>();
+  // Context lines can carry earlier tool output (short-term memory's fenced reports): anything instruction-like in
+  // them taints what it points at, exactly as if this task had read it itself.
+  for (const value of Object.values(config.context)) if (scanInjection(value).length) for (const t of taintFrom(value)) taint.add(t);
   const goalLower = goal.toLowerCase();
   const budget = deps.scale ? deps.scale.historyChars : Math.min(config.historyChars ?? DEFAULT_HISTORY_CHARS, deps.contextChars ? Math.max(1500, Math.floor(deps.contextChars * 0.4)) : Infinity);
   const keepFull = deps.scale?.keepFull ?? KEEP_FULL;

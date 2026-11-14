@@ -40,6 +40,7 @@ export function taskPlanFromProposal(goal: string, plan: NonNullable<import('../
     source: 'ai',
     onFailure: 'stop',
     briefing: lines.join('\n'),
+    brief: { summary: plan.summary, looked: [...looked], unknowns: [...plan.unknowns] },
     steps: plan.steps.map((st, i) => {
       const target = stepTarget(st.args);
       return { id: `s${i + 1}`, skill: st.skill, args: st.args, label: `${labelOf(st.skill) ?? st.skill}${target ? ` — ${target}` : ''}`, dependsOn: i === 0 ? undefined : [`s${i}`] };

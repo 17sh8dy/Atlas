@@ -187,6 +187,7 @@ export class TaskKernel {
       updatedAt: at,
       steps,
       ...(plan.briefing ? { briefing: plan.briefing } : {}),
+      ...(plan.brief ? { brief: plan.brief } : {}),
     };
     await this.save(task);
 
@@ -445,7 +446,11 @@ export class TaskKernel {
     }));
     if (!view.some((v) => v.consequential)) return { approved: true, keys: new Set() };
     const card = this.host.planApproval(view);
-    const yes = await io.confirm(card.question, task.briefing ? `${task.briefing}\n\n${card.detail}` : card.detail);
+    const yes = await io.confirm(
+      card.question,
+      task.briefing ? `${task.briefing}\n\n${card.detail}` : card.detail,
+      task.brief ? { planBrief: task.brief, planSteps: card.detail } : undefined,
+    );
     if (!yes) return { approved: false, keys: new Set() };
     return { approved: true, keys: new Set(pending.map((s) => fingerprintSteps([{ skill: s.skill, args: s.args }]))) };
   }

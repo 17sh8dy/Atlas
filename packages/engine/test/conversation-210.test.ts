@@ -83,7 +83,7 @@ describe('task continuity', () => {
             return JSON.stringify({ skill: 'files.create', args: { path: `${root}\\plan.txt`, content: 'step one' } });
           }
           if (/Ran files\.readText/.test(p)) return '{"done":true,"summary":"It says: step one."}';
-          const path = /files\.create (\S+plan\.txt)/.exec(p)?.[1] ?? '';
+          const path = /Most recent thing: the file (\S+plan\.txt)/.exec(p)?.[1] ?? '';
           return JSON.stringify({ skill: 'files.readText', args: { path } });
         },
       },
@@ -92,7 +92,11 @@ describe('task continuity', () => {
       expect(r.after['plan.txt']).toBe('step one');
       const agent = prompts.find((p) => /Goal: what does it say/.test(p)) ?? '';
       expect(agent).toMatch(/Goal: what does it say\?/);
-      expect(agent).toMatch(/Earlier in this conversation: This continues the previous request: “create a file called plan\.txt/);
+      // 2.10 short-term memory: state, not a replay — what "it" most likely is, and that creating it is already done.
+      expect(agent).toMatch(/Earlier in this conversation: \(Atlas's own record/);
+      expect(agent).toMatch(/Most recent thing: the file \S+plan\.txt \(Atlas created 1 request ago; it exists\)/);
+      expect(agent).toMatch(/Already done, do not repeat it: Atlas created \S+plan\.txt/);
+      expect(agent).toMatch(/The previous request was: “create a file called plan\.txt/);
       expect(r.text).toMatch(/It says: step one/);
     } finally {
       r.sandbox.cleanup();

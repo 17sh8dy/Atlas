@@ -14,6 +14,7 @@ import type { ActivityReporter } from './activity';
 import type { Clarification, ClarifyAnswer, ClarifyNeed } from './clarify';
 import type { ProbeSpec } from './verify';
 import type { ReviewPayload } from './review';
+import type { PlanBrief } from './task';
 
 /** A drawing the connected model wrote as SVG, already checked and rebuilt by Atlas (engine `general/sketch.ts`). */
 export interface SketchPayload {
@@ -194,6 +195,12 @@ export interface ConfirmOptions {
   /** Shown once answered. */
   yesNote?: string;
   noNote?: string;
+  /**
+   * A Plan First approval (2.10): the exploration brief in parts and the steps text, so the card can lay them out.
+   * `detail` still carries the same content as plain text for anything that shows only text.
+   */
+  planBrief?: PlanBrief;
+  planSteps?: string;
 }
 
 /**

@@ -54,9 +54,9 @@ function rig(replies: string[], mode: ExecutionMode, opts: { approve?: boolean; 
   } as unknown as IntelligenceProvider;
   const intelligence = { register: () => {}, get: () => provider, list: () => [provider], active: () => provider, setActive: () => {} } as unknown as IntelligenceRegistry;
   const executor = new Executor(registry, createPhrasing());
-  const cards: Array<{ q: string; d: string }> = [];
+  const cards: Array<{ q: string; d: string; o?: { planBrief?: { summary: string; looked: string[]; unknowns: string[] }; planSteps?: string } }> = [];
   const said: string[] = [];
-  const ctx = { say: (t: string) => said.push(t), confirm: async (q: string, d = '') => { cards.push({ q, d }); return opts.approve !== false; } } as unknown as SkillContext;
+  const ctx = { say: (t: string) => said.push(t), confirm: async (q: string, d = '', o?: (typeof cards)[number]['o']) => { cards.push({ q, d, ...(o ? { o } : {}) }); return opts.approve !== false; } } as unknown as SkillContext;
   const store = new TaskStore(memoryStorage());
   const phrasing = createPhrasing();
   const host: TaskHost = {
@@ -95,6 +95,20 @@ describe('Plan First exploration', () => {
     const [task] = await r.store.list();
     expect(task!.status).toBe('done');
     expect(task!.briefing).toMatch(/Not sure about/);
+  });
+
+  test('the card also carries the brief in parts, for the app to lay out; the text detail is unchanged', async () => {
+    const r = rig([LOOK, planOf()], 'planFirst');
+    await r.run(GOAL);
+    const o = r.cards[0]!.o;
+    expect(o?.planBrief?.summary).toBe('Make Reports, then clear the old file');
+    expect(o?.planBrief?.unknowns).toEqual(['whether old.txt is backed up elsewhere']);
+    expect(o?.planBrief?.looked.join(' ')).toMatch(/storage\.largestFiles/);
+    // The steps part is the card's own step list, without the brief repeated above it.
+    expect(o?.planSteps).toContain('D:\\Work\\old.txt');
+    expect(o?.planSteps).not.toMatch(/looked around first/i);
+    const [task] = await r.store.list();
+    expect(task!.brief?.unknowns).toEqual(['whether old.txt is backed up elsewhere']);
   });
 
   test('the model is told it may only look, and to end with a plan', async () => {

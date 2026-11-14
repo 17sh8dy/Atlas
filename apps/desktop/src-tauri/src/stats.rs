@@ -83,6 +83,15 @@ pub const PAGE_METRICS: &[&str] = &[
     "area.dev",
     "area.input",
     "area.other",
+    // The agent (2.10, P5): how runs ended and how many steps they took. Counts only.
+    "agent.tasks",
+    "agent.finished",
+    "agent.blocked",
+    "agent.asked",
+    "agent.stopped",
+    "agent.planned",
+    "agent.steps",
+    "agent.steps_verified",
 ];
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -1379,6 +1388,16 @@ mod dashboard_tests {
         assert!(PAGE_METRICS.contains(&"files.edited"));
         assert!(!PAGE_METRICS.contains(&"app.active_seconds"), "active time is measured natively, never reported");
         assert!(!PAGE_METRICS.contains(&"chat.conversations"), "conversations are derived natively, never reported");
+    }
+
+    #[test]
+    fn agent_counters_are_a_closed_set_of_names() {
+        let agent: Vec<&&str> = PAGE_METRICS.iter().filter(|n| n.starts_with("agent.")).collect();
+        assert_eq!(agent.len(), 8, "a new agent counter must be added here on purpose");
+        // A name, not a place for text: lowercase words and dots only.
+        for n in PAGE_METRICS {
+            assert!(n.chars().all(|c| c.is_ascii_lowercase() || c == '.' || c == '_'), "{n}");
+        }
     }
 }
 

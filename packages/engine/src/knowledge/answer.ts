@@ -7,7 +7,8 @@
  * or calls a tool. Everything it shows a person is built in code from verified text or labelled live text.
  */
 
-import { decide, excerpt, liveLine, windowWithOverlap, NEEDS_MODEL_LINE, type LiveSourceId } from './decide';
+import { decide, excerpt, liveLine, releaseSourceFor, windowWithOverlap, NEEDS_MODEL_LINE, type LiveSourceId } from './decide';
+import { disagreementLine, freshnessOf, packTooOldLine, versionInTitle, type Freshness } from './freshness';
 import { compareVersions, matchFaq, type Facts, type FaqEntry } from './faq';
 import { plainText } from './plain';
 import { classifyIntent, type Intent } from './intent';
@@ -83,9 +84,58 @@ export async function answerKnowledge(question: string, deps: KnowledgeDeps, opt
   const loaded = await deps.load();
   const hits: KnowledgeHit[] = loaded ? loaded.index.search(intent.text, { limit: 5 }) : [];
   const faq = loaded ? matchFaq(loaded.faq, intent.text, deps.runningVersion, deps.facts()) : null;
-  const plan = decide({ intent, hits, faq, modelUsable: opts.modelUsable, liveAllowed: deps.liveAllowed() && Boolean(deps.live) });
+  const canLive = deps.liveAllowed() && Boolean(deps.live);
+  const plan = decide({ intent, hits, faq, modelUsable: opts.modelUsable, liveAllowed: canLive });
   const now = deps.now?.() ?? Date.now();
+  // P4: is the pack new enough for this question? Judged from the pack's own metadata.
+  const fresh = loaded ? freshnessOf(intent, loaded.index, loaded.info, deps.runningVersion) : null;
 
+  // The question is about something after the pack (a newer version, a later year) and is not already a "current"
+  // question going to its live page: read the product's release page, or say what the built-in docs go up to.
+  // ("running-version" is not handled here: a "which version am I on" question is answered from live facts, and a
+  // "what's new" question already goes live below, where the disagreement is labelled.)
+  if (fresh?.stale && fresh.stale !== 'running-version' && loaded && plan.kind !== 'live') {
+    const source = releaseSourceFor(intent.product);
+    let reading: LiveReading | null = null;
+    if (canLive && source) {
+      try {
+        reading = (await deps.live?.(source)) ?? null;
+      } catch {
+        reading = null;
+      }
+    }
+    if (reading && !reading.thin) {
+      const liveVersion = versionInTitle(reading.title);
+      const differs = disagreementLine(liveVersion, fresh, intent.product, deps.runningVersion);
+      // The page answers only if it is about the version asked (or no version was asked). Otherwise it says what exists.
+      const covers = !fresh.asked || (liveVersion !== null && compareVersions(liveVersion, fresh.asked) >= 0);
+      const body = covers
+        ? `${reading.title}${reading.published ? `, published ${reading.published.slice(0, 10)}` : ''}\n\n${excerpt(reading.text, 1200)}`
+        : '';
+      const text = [body, differs, liveLine(reading.label, reading.url, reading.fetchedAtMs)].filter(Boolean).join('\n\n');
+      return { kind: 'say', how: 'live', text, links: [{ label: reading.label, url: reading.url }] };
+    }
+    const why = !source ? 'none' : !deps.liveAllowed() ? 'off' : 'failed';
+    const note = packTooOldLine(fresh, intent.product, loaded.info, deps.runningVersion, why);
+    // What the pack says about the rest of the question: the version or year itself is a word the pack never uses, and
+    // left in it would make every passage look off-topic ("install Atlas 2.10" is still about installing Atlas).
+    const rest = withoutWhen(intent.text);
+    const restIntent = { ...intent, text: rest };
+    const restHits = loaded.index.search(rest, { limit: 5 });
+    const fromPack = packAnswer(restIntent, restHits, faq, loaded, deps, opts, now, false, fresh);
+    if (fromPack.kind === 'say') {
+      return { ...fromPack, text: `${note}\n\nWhat it does say, which may have changed since:\n\n${fromPack.text}` };
+    }
+    if (fromPack.kind === 'ask-model') {
+      return {
+        ...fromPack,
+        footer: `${fromPack.footer}\n\n${note}`,
+        fallback: fromPack.fallback ? `${note}\n\n${fromPack.fallback}` : note,
+      };
+    }
+    // Nothing in the pack applies: saying so is better than letting a guess about a newer version answer.
+    return { kind: 'say', how: 'passages', text: note, links: [] };
+  }
 
   if (plan.kind === 'live') {
     let reading: LiveReading | null = null;
@@ -98,17 +148,28 @@ export async function answerKnowledge(question: string, deps: KnowledgeDeps, opt
       const body = reading.isRelease
         ? `${reading.title}${reading.published ? `, published ${reading.published.slice(0, 10)}` : ''}\n\n${excerpt(reading.text, 1200)}`
         : bestLiveExcerpt(reading.text, intent.text);
+      // P4: when the live release and the pack (or the running app) disagree about the newest version, say so.
+      const differs = reading.isRelease && fresh ? disagreementLine(versionInTitle(reading.title), fresh, intent.product, deps.runningVersion) : '';
       return {
         kind: 'say',
         how: 'live',
-        text: `${body}\n\n${liveLine(reading.label, reading.url, reading.fetchedAtMs)}`,
+        text: `${body}${differs ? `\n\n${differs}` : ''}\n\n${liveLine(reading.label, reading.url, reading.fetchedAtMs)}`,
         links: [{ label: reading.label, url: reading.url }],
       };
     }
     // The page could not be read (offline, off, or script-only): fall back to the pack, and say it may be stale.
-    return packAnswer(intent, hits, faq, loaded, deps, opts, now, true);
+    return packAnswer(intent, hits, faq, loaded, deps, opts, now, true, fresh);
   }
-  return packAnswer(intent, hits, faq, loaded, deps, opts, now, false);
+  return packAnswer(intent, hits, faq, loaded, deps, opts, now, false, fresh);
+}
+
+/** The question without the version or year that made it newer than the pack. */
+function withoutWhen(text: string): string {
+  return text
+    .replace(/\bv?\d{1,3}\.\d{1,3}(?:\.\d{1,4})?\b/g, ' ')
+    .replace(/\b(?:in|from|during)?\s*20\d{2}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function packAnswer(
@@ -120,6 +181,7 @@ function packAnswer(
   opts: { modelUsable: boolean },
   now: number,
   liveFailed: boolean,
+  fresh: Freshness | null = null,
 ): KnowledgeReply {
   if (!loaded) return { kind: 'none', intent };
   const plan = decide({ intent: { ...intent, current: false }, hits, faq, modelUsable: opts.modelUsable, liveAllowed: false });
@@ -135,10 +197,15 @@ function packAnswer(
       const h = [{ chunk: notes, score: 1 }];
       const stale = ' · may be out of date: I could not read the live page just now';
       const flag = liveFailed ? stale : ' · this is the newest release in my built-in documentation; a newer one may exist';
+      // P4: the running Atlas is newer than these notes, so they are certainly not "what's new" any more. Say so first.
+      const older =
+        fresh?.stale === 'running-version'
+          ? `${packTooOldLine(fresh, intent.product, loaded.info, deps.runningVersion, 'none')} The newest release it has notes for:\n\n`
+          : '';
       return {
         kind: 'say',
         how: 'passages',
-        text: `${notes.title}
+        text: `${older}${notes.title}
 
 ${excerpt(plainText(notes.text), 900)}
 

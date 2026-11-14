@@ -33,6 +33,13 @@ export class WorkingMemory {
     if (rows.length === 1 && rows[0]) this.setFocus('result', rows[0].title, rows[0]);
   }
 
+  /** Forget the list and the focus (Clear conversation). */
+  clear(): void {
+    this.results = [];
+    this.resultsAt = 0;
+    this.focus = null;
+  }
+
   setFocus(type: string, title: string, payload?: unknown): void {
     this.focus = { type, title, payload, at: Date.now() };
   }

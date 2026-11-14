@@ -117,6 +117,14 @@ export interface RunOptions {
   universalAgent?: boolean;
   /** Phase 3: where interrupted agent tasks are kept; passed to the agent skill AND the engine, as the app does. */
   agentRuns?: import('../../src/agent/run-state').AgentRunStore;
+  /** Several read-only calls per agent turn (off by default in the app). */
+  batchReads?: boolean;
+  /** The agent's native tool calls: 'auto' follows the model's capabilities, 'off' forces text. */
+  agentNative?: 'auto' | 'off';
+  /** Plan First: a real TaskKernel runs the explored plan (Phase 3). */
+  planRunner?: boolean;
+  /** A ceiling for the one-shot planner's route (measurement: tools vs text for the planner alone). */
+  plannerRoute?: 'tools' | 'schema' | 'text';
 }
 
 /** One task, start to finish. Several requests in `request` are asked in order to the SAME engine (follow-ups). */
@@ -166,7 +174,11 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
     working,
     intelligence,
     getExecutionMode: () => mode,
-    routing: { universalAgent: () => agentOn, ...(opts.planRunner ? { planFirstExplores: () => true } : {}) },
+    routing: {
+      universalAgent: () => agentOn,
+      ...(opts.planRunner ? { planFirstExplores: () => true } : {}),
+      ...(opts.plannerRoute ? { plannerRouteCeiling: () => opts.plannerRoute } : {}),
+    },
     ...(opts.agentRuns ? { agentRuns: opts.agentRuns } : {}),
   });
   engineRef.current = engine;

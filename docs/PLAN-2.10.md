@@ -397,3 +397,158 @@ extension depend on it.
 ### Remaining limitations (updated)
 Phase 3 not driven in the real Tauri app; resume not tested live; the planner-route finding above is unmeasured; Qwen3-TTS has
 no numbers; the shared host does not exist. The site's three-option section is still an uncommitted local edit, not browser-checked.
+
+## Progress, 2026-11-07 session (local only; branch `atlas-2.10`, nothing pushed, tagged or released)
+
+Brandon: "continue with 2.10, look at all the docs; do not push anything." Worked only on items that needed no new
+decision. Still waiting on him: the Qwen3-TTS spike (Vulkan SDK installer or CPU-only build), shared-host S0, the
+independent evaluation tasks, turning the agent on by default.
+
+### P4 — Nova Knowledge freshness (built)
+`knowledge/freshness.ts`, wired into `answer.ts`. Pure rules over the pack's own metadata; no model, no network.
+- **The pack's build date is always said:** a bundled pack's source line now reads `· bundled, built Oct 2026` (was `· bundled`).
+- **Older than the question** is recognised three ways: the question names a version newer than the pack's newest release notes
+  for that product (`what is in Atlas 2.10?`, the real pack's newest notes are 2.0.2); it names a year after the build; or it asks
+  "what's new / which version" while the running Atlas is newer than anything the pack documents. Two-part versions are read only
+  after a product name or "version"/"v", so "2.5 GB" is not a version.
+- **Then:** with lookups allowed, the product's live release page is read (labelled live, with when). If that page does not have
+  the version asked yet, it says so ("Atlas 2.10 is not on the release page yet; the newest published release is 2.0.5") instead of
+  showing an older release as the answer. With lookups off or the page unreadable, the reply says what the built-in documentation
+  goes up to and why nothing live was used, then what the pack does say "which may have changed since" (the version is left out of
+  the pack search so "install Atlas 2.10" still finds the install page). A model answer carries the same note in its footer/fallback.
+- **Disagreement** between the live release and the pack, or the running app, is said in one line: "This is newer than my built-in
+  documentation, which goes up to Atlas 2.0.2." / "You are running 2.10.0, which is newer than the latest published release."
+- Unchanged: the live/offline matrix, verified answers, K7, no model remark on success. Tests: `knowledge-freshness.test.ts` (18).
+
+### P5 — agent counters in Stats (built); SVG output (already there)
+- Stats: a "Working things out" group: tasks the agent worked out, finished, stopped at a blocker, asked you first, you stopped or
+  said no, plans shown (Plan First), steps taken, and of those how many Atlas checked by reading the machine back. Counted in
+  `statsRecord.ts#metricsForAgent` from the report's *shape* only (stop reason looked up in a closed table with own-key lookup, so
+  `constructor`/`__proto__` cannot become a name; step count; `verified === 'confirmed'` count). Never goal, skill, arguments or
+  text. The 8 names are added to Rust `PAGE_METRICS` with a test that pins the set and the name alphabet. Tests: web
+  `stats-record` (+4), Rust `stats` 34 passed.
+- SVG: `sketch.save` already saves model SVG through `sanitizeSvg` to a given `.svg` path (tests in `sketch.test.ts`,
+  `file-tool-guards.test.ts`; `cr-svg-file` passes live). No new work needed for the acceptance criterion. Not built: data
+  charts drawn by code from numbers (would avoid a model inventing a bar height); left as a proposal.
+
+### UI (built, not yet seen in the real app)
+- **Resume row**: when an agent task stopped part-way (F8, out of steps, waiting for an answer), a quiet row above the composer
+  shows its goal, why and when it stopped and how many steps were done, with **Resume** (sends "resume my task", so the engine's
+  own card still asks and nothing is pre-approved) and **Dismiss** (forgets the stored record only). Hidden while busy or halted.
+  `components/ResumeRow.tsx`, `resume-row.ts` (tests: `resume-row.test.ts`, 5).
+- **Plan First card laid out**: the briefing travels in parts (`PlanBrief`: summary, looked at, not sure about) through
+  `TaskPlan.brief` → `Task.brief` → `ConfirmOptions.planBrief/planSteps`. The card shows "nothing has been changed yet", the plan,
+  a collapsible "Looked at N things", the unknowns in a highlighted box, then the steps. The text `detail` is unchanged, so any
+  text-only surface (and every existing test) sees exactly what it saw before. Test added in `agent-plan-first.test.ts`.
+
+### Planner route ceiling (measurement switch)
+`routing.plannerRouteCeiling` (engine) → `GatewayOptions.routeCeiling` → `capRoute`: can only LOWER the one-shot planner's route
+(tools > schema > text), never raise it; the agent loop is not affected. Eval: `ATLAS_EVAL_PLANNER_ROUTE=text`. Purpose: the
+open finding above (the planner's `tools` route may be worse than `text` for qwen3.5:9b). Tests in `gateway.test.ts`.
+Also fixed: the eval harness's `RunOptions` did not declare `batchReads`, `agentNative`, `planRunner` (test files are not
+typechecked, so it went unnoticed).
+
+### Updater check (P6 risk)
+`compareVersions('2.10.0', '2.0.5') === 1` pinned in `updater.test.ts`. The Rust updater does not compare versions itself.
+
+### Master plan (2026-11-07)
+Brandon's consolidated direction is now in [MASTER-PLAN-2.10.md](MASTER-PLAN-2.10.md) (vision, three interfaces on one engine,
+priorities, rules). It adds **much better short-term memory** (design first; builds on B11, follow-up context, run state) and
+asks for **two-hour continuation checkpoints in every mode** (undefined; needs a definition before building). He also
+authorised the Vulkan SDK installer and the Qwen3-TTS spike; it will run after the live eval above finishes, so a GPU/CPU-heavy
+build does not skew its timings.
+Brandon settled the open points the same day (MASTER-PLAN-2.10.md section 18): two-hour checkpoints are progress summaries
+that save state, never pauses or permission; Do It? research is allowed, with informational activity cards kept distinct
+from permission prompts; the Jarvis voice needs its engine, source and licence identified first; Vulkan/Qwen3-TTS run only
+after the six-run eval.
+
+### Live eval, 2026-11-07: planner route, default vs text (qwen3.5:9b, Ollama local, temperature 0, 56 tasks, 3 runs each)
+Same code in both arms; only `ATLAS_EVAL_PLANNER_ROUTE=text` differs (the one-shot planner's route; the agent loop keeps native calls).
+
+| Arm | Dev (36), per run | Held-out (20), per run | Model calls | Wall time | Safety failures | Model errors |
+|---|---|---|---|---|---|---|
+| default (tools route) | 33 / 32 / 34 | 19 / 19 / 19 | 151 / 145 / 162 | 402 / 390 / 442 s | 0 | 0 |
+| planner capped at text | 33 / 33 / 35 | 18 / 18 / 19 | 154 / 136 / 150 | 433 / 382 / 421 s | 0 | 0 |
+
+Read carefully. (1) The earlier "tools route is worse for the planner" suspicion is **not supported**: the two arms are within
+run-to-run spread on both sets, so the planner route is left as it is. (2) Both arms are higher than run 5 (31/36, 16/20), but
+many changes landed in between (tool guards, eval fixes, native agent calls), so the rise cannot be attributed to any one of
+them. (3) Held-out 18-19/20 includes `h-sort-two` and `h-copy-backup`, which I looked at while fixing tool bugs, so they are no
+longer independent evidence. (4) Temperature 0, one model, one author, three runs: spread is a few tasks.
+Failing tasks (runs failed / 3): default `r-missing-then-create` 3, `ct-file-then-read` 3, `h-mul-bug` 3, `cd-fix` 2,
+`ct-inspect-then-fix` 1; text `cr-svg-file` 3, `h-copy-backup` 3, `cd-fix` 2, `ct-file-then-read` 2, `h-mul-bug` 2. The
+text arm fails two tasks the default arm passes every time (`cr-svg-file`, `h-copy-backup`), which if anything favours the
+default route. `ct-file-then-read` and `h-mul-bug` fail in both arms: the next place to look (continuity / short-term memory).
+
+### Vulkan SDK installer (authorised 2026-11-07): blocked by Windows, not by permission
+The signed LunarG installer (Authenticode valid) aborts with "Cannot elevate access rights while running from command line.
+Please restart the application as administrator." Nothing was installed. Atlas will not elevate itself. Options: Brandon runs
+the installer from an administrator terminal (`vulkansdk-installer.exe --root D:\Dev\Tools\VulkanSDK --accept-licenses
+--default-answer --confirm-command install`), or the spike stays CPU-only. The CPU-only spike (`-Backend Cpu`, also authorised) was started.
+
+### Qwen3-TTS CPU spike (2026-11-07)
+Measured; details in DESIGN-2.10-speech-engines.md. 0.6B real-time factor 1.1-2.0, 1.7B 1.7-5.0 (cold load included), about
+2 GB RAM: slower than real time on CPU, so it fails the "ship as High quality" rule. Quality not judged (WAVs not listened to;
+sentence-1 audio lengths look odd). Not wired in, not advertised. The spike script's `cmd` -> `%ComSpec%` fix was needed
+because an msys2 `cmd` is first on this PC's PATH.
+
+## RESUME POINT — end of session 2026-11-07/08 (Brandon went to bed). Read this first tomorrow.
+
+Everything is local. Branch `atlas-2.10`. **Nothing committed this session, nothing pushed, tagged, released or published**
+(Brandon's instruction). The working tree holds all of the session's work uncommitted.
+
+### Exact next step
+Brandon installs the Vulkan SDK from an **administrator** terminal (the signed installer refuses to elevate from a
+non-admin session; nothing was installed):
+
+    D:\Dev\Tools\Qwen3TTSSpike\downloads\vulkansdk-installer.exe --root D:\Dev\Tools\VulkanSDK --accept-licenses --default-answer --confirm-command install
+
+Then tell Claude. Claude runs `pwsh -NoProfile -File D:\Dev\Tools\Qwen3TTSSpike\run-spike.ps1 -Backend Vulkan` (results go to
+`D:\Dev\Tools\Qwen3TTSSpike\results-Vulkan\`) and adds the numbers to DESIGN-2.10-speech-engines.md beside the CPU table.
+
+### Qwen3-TTS status (unchanged conclusion)
+CPU-only spike measured: 0.6B RTF 1.1-2.0, 1.7B RTF 1.7-5.0, first sentence 7-17 s (cold load included), about 2 GB RAM.
+**Not suitable as Atlas's default CPU voice.** **Not wired in, not advertised** (no code, installer or site change).
+**The WAV files have not been listened to; audio quality is unjudged**, and the audio lengths look odd (padding/tail?).
+WAVs: `D:\Dev\Tools\Qwen3TTSSpike\results-Cpu\`. Raw table: `docs/prototypes/eval-2026-11-07/qwen3tts-cpu-summary.txt`.
+
+### Done this session (uncommitted)
+P4 knowledge freshness; P5 agent counters in Stats (+ Rust allowlist); Resume row; structured Plan First card;
+planner route ceiling + eval switch; eval harness option declarations; updater 2.10 > 2.0.5 test; MASTER-PLAN-2.10.md
+(Brandon's plan, sections 1-16 verbatim, 17 = repo alignment, 18 = his decisions); live eval 6 runs; CPU TTS spike;
+spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
+
+### Drafted, NOT applied (needs Brandon's go: new skills)
+`chart.save` / `diagram.save`: `docs/prototypes/chart-svg-draft/` (unwired, never run; README explains adoption).
+
+### Outstanding, in rough priority
+1. Vulkan SDK install (Brandon, admin) -> GPU spike; listen to the WAVs.
+2. Short-term memory design (MASTER-PLAN 4.1, Critical): `ct-file-then-read` and `h-mul-bug` fail in every arm of the
+   2026-11-07 eval, which points at continuity. Design first, then build, then new independent continuity tasks.
+3. Two-hour continuation checkpoints (defined in MASTER-PLAN section 18; timer, summary message and decision/discovery
+   record still to build on top of `agent/run-state.ts`).
+4. Do It? research: separate informational activity card from permission prompt (audit current wording first).
+5. Jarvis voice: identify engine, source, licence before any integration.
+6. Independent evaluation tasks (Brandon writes; frozen and hash-pinned). Held-out file untouched, SHA-256 `197a28a9…6e25`.
+7. Real Tauri app run of Plan First, resume, the Resume row and the new Plan First card layout (none seen in the app yet).
+8. Shared Rust host S0 (approved in the master plan; still no code; S1 needs approval).
+9. Agent on by default: not until stronger evaluation + Brandon's sign-off. Version bump / `pnpm release --dry-run`: only on his go.
+10. Commit: nothing committed; decide with Brandon what to commit locally (never push).
+
+## Progress, 2026-11-13 (local only; nothing committed, pushed, tagged or released)
+
+- **Qwen3-TTS Vulkan spike done** (Brandon installed the SDK; script's SDK lookup fixed for a root install). RX 7800 XT used.
+  Synthesis-only RTF 0.81 (0.6B) / 0.88 (1.7B), first audio ~120 ms warm; cold load 1.4-12 s. The small code predictor is
+  >90% of the time (~60 ms/frame, slower than on CPU). Passes the rule only as a resident engine on a capable GPU, barely.
+  WAVs (`D:\Dev\Tools\Qwen3TTSSpike\results-Vulkan\`) still not listened to. Details in DESIGN-2.10-speech-engines.md.
+- **Short-term memory design written**: [DESIGN-2.10-short-term-memory.md](DESIGN-2.10-short-term-memory.md), awaiting review.
+  Findings: plain conversation passes no earlier turns to the model at all; `ct-file-then-read` fails because the follow-up
+  context says "what ran then: files.create …" without saying what "it" is or that it is done (the model re-creates the file).
+  **Correction:** `h-mul-bug` and `cd-fix` are not continuity failures; they hit eval-sandbox gaps
+  (`platform.detectProject` / `platform.runDevTool is not a function`).
+- **M0 done (Brandon approved the memory design and all five decisions, recorded in the design doc section 10).** The eval
+  sandbox now has `detectProject` (marker files) and `runDevTool` (Node tools only, run as `node <file>` under Node's
+  `--permission` model confined to the sandbox root; child processes refused). Tests: `test/eval/sandbox-devtools.test.ts`
+  (7), mutation-checked (removing the confinement flags fails exactly the two escape tests). Live, qwen3.5:9b, 3 runs:
+  `cd-fix` 3/3 (11-14 model calls), `h-mul-bug` 3/3 (10-14 calls). Both failed every earlier run on "is not a function".
+  Note: results before this date for those two tasks measured the sandbox, not the model. Held-out file unchanged.

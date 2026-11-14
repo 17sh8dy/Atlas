@@ -134,7 +134,7 @@ describe('source line', () => {
   const hit = { chunk: chunk(), score: 1 };
 
   it('names the source, its date, and where the pack came from', () => {
-    expect(sourceLine({ hits: [hit], pack: PACK_INFO })).toBe('Source: Atlas documentation (Token accounting) · updated Oct 2026 · bundled');
+    expect(sourceLine({ hits: [hit], pack: PACK_INFO })).toBe('Source: Atlas documentation (Token accounting) · updated Oct 2026 · bundled, built Oct 2026');
   });
 
   it('says refreshed, with the build month, for a refreshed pack', () => {

@@ -55,6 +55,11 @@ const SITE_SOURCE: Record<string, LiveSourceId> = {
   'nova-legal': 'site-legal',
 };
 
+/** The live release page for a product, if it has one (P4: the pack is older than the question). */
+export function releaseSourceFor(product: string | null): LiveSourceId | null {
+  return product ? (RELEASE_SOURCE[product] ?? null) : null;
+}
+
 /** The live page that would answer a "current" question about this product, if there is one. */
 export function liveSourceFor(intent: Intent): LiveSourceId | null {
   if (!intent.current || !intent.product) return null;
