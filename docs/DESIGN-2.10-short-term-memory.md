@@ -1,6 +1,6 @@
 # Design: short-term memory — 2.10 (MASTER-PLAN section 4.1, Critical)
 
-Status: **proposal for Brandon's review. No memory code has been changed.** Written 2026-11-13 after reading `engine.ts`
+Status: **approved 2026-11-13 (section 10); M0-M5 built (see PLAN-2.10.md, 2026-11-13).** Written 2026-11-13 after reading `engine.ts`
 (`rememberTask` / `previousTask` / `refersBack` / `lastPlan` / `lastUndo` / `lastOpenTarget`), `working-memory.ts`,
 `agent/run-state.ts`, `universal/loop.ts`, `agent/loop.ts`, the model port (`core/ports/intelligence.ts`) and the
 2026-11-07 eval records (`docs/prototypes/eval-2026-11-07/`).

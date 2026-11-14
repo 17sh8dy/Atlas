@@ -275,7 +275,8 @@ export async function runUniversalTask(
   deps: AgentDeps,
   ctx: SkillContext,
   /** `context`: Atlas's record of the previous request, for a follow-up ("fix that"). Shown every step, never part of the goal. */
-  extra: { context?: string; explore?: boolean } = {},
+  /** `toolHint`: the tools and names the earlier request touched; only used to choose the shelf (set by Atlas). */
+  extra: { context?: string; explore?: boolean; toolHint?: string } = {},
 ): Promise<AgentTaskReport> {
   const index = new CapabilityIndex(deps.skills);
   /** Everything that has been offered so far in this task (an earlier step's tool may be wanted again). */
@@ -341,7 +342,7 @@ export async function runUniversalTask(
         const focus = steps?.length ? assess(g, steps, index, deps).unmet[0] : undefined;
         // A follow-up ("what does it say?") means nothing to the index on its own; what the previous request touched
         // (its tools and paths) is what says which tools are wanted.
-        const query = [focus ?? '', g, extra.context ? extra.context.replace(/\s+/g, ' ').slice(0, 300) : '', ...recent].join(' ').slice(0, 900);
+        const query = [focus ?? '', g, (extra.toolHint ?? extra.context ?? '').replace(/\s+/g, ' ').slice(0, 300), ...recent].join(' ').slice(0, 900);
         const { hits } = index.disclose(query, { limit: CATALOG_SIZE });
         const lines: string[] = [];
         const show = (skill: Skill) => {

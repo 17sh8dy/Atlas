@@ -150,3 +150,93 @@ describe('short-term memory: lifetime', () => {
     expect(m.snapshot()).toEqual({ request: 0, turns: [], objects: [], reports: [], open: [], decisions: [] });
   });
 });
+
+describe('short-term memory: what "it" means (M2)', () => {
+  const made = (m: ShortTermMemory, steps: Parameters<ShortTermMemory['recordSteps']>[0]) => {
+    m.beginRequest('earlier');
+    m.recordSteps(steps);
+    return m.beginRequest('now');
+  };
+
+  it('one thing just made: resolved, and said as a fact', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [{ skill: 'files.create', args: { path: 'C:\\box\\plan.txt' }, ok: true }]);
+    const res = m.resolve('what does it say?', r);
+    expect(res.status).toBe('one');
+    const text = m.render({ forRequest: r, resolution: res })!;
+    expect(text).toMatch(/“it” means the file C:\\box\\plan\.txt \(Atlas created 1 request ago; it exists\)/);
+  });
+
+  it('a pronoun still refers back when the sentence names a NEW name or a destination', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [{ skill: 'files.create', args: { path: 'C:\\box\\idea.txt' }, ok: true }]);
+    const res = m.resolve('actually, call it ideas.txt instead', r);
+    expect(res.status === 'one' && res.objects[0]!.ref).toBe('C:\\box\\idea.txt');
+    expect(m.resolve('move it to D:\\Old', r).status).toBe('one');
+  });
+
+  it('"the file notes.txt" names its own target: nothing is resolved from memory', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [{ skill: 'files.create', args: { path: 'C:\\box\\plan.txt' }, ok: true }]);
+    expect(m.resolve('read the file notes.txt', r).status).toBe('none');
+    expect(m.resolve('read the file called notes', r).status).toBe('none');
+  });
+
+  it('two things just made, "it": several (ask), never a guess', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [
+      { skill: 'files.create', args: { path: 'C:\\box\\a.txt' }, ok: true },
+      { skill: 'files.create', args: { path: 'C:\\box\\b.txt' }, ok: true },
+    ]);
+    const res = m.resolve('what does it say?', r);
+    expect(res.status).toBe('several');
+    expect(res.status !== 'none' && res.objects.map((o) => o.ref).sort()).toEqual(['C:\\box\\a.txt', 'C:\\box\\b.txt']);
+  });
+
+  it('"those" means the set from the last request', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [
+      { skill: 'files.create', args: { path: 'C:\\box\\a.txt' }, ok: true },
+      { skill: 'files.create', args: { path: 'C:\\box\\b.txt' }, ok: true },
+    ]);
+    const res = m.resolve('move those into C:\\box\\done', r);
+    expect(res.status).toBe('one');
+    expect(res.status === 'one' && res.objects).toHaveLength(2);
+  });
+
+  it('"the folder you just made" picks the folder, not the file read in the same request', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [
+      { skill: 'files.createFolder', args: { path: 'C:\\box\\done' }, ok: true },
+      { skill: 'files.readText', args: { path: 'C:\\box\\notes.txt' }, ok: true },
+    ]);
+    const res = m.resolve('put report.txt in the folder you just made', r);
+    expect(res.status === 'one' && res.objects.map((o) => o.ref)).toEqual(['C:\\box\\done']);
+  });
+
+  it('a change beats a look: list a folder, edit a file in it, then "it" is the file', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [
+      { skill: 'files.list', args: { path: 'C:\\box\\app' }, ok: true },
+      { skill: 'code.edit', args: { path: 'C:\\box\\app\\calc.js', find: 'a - b', replace: 'a + b' }, ok: true },
+    ]);
+    const res = m.resolve('run it', r);
+    expect(res.status === 'one' && res.objects[0]!.ref).toBe('C:\\box\\app\\calc.js');
+  });
+
+  it('something that is gone is not "it"; a failed step is not "it"', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [
+      { skill: 'files.move', args: { path: 'C:\\box\\r.txt', destDir: 'C:\\box\\done' }, ok: true },
+      { skill: 'files.create', args: { path: 'C:\\box\\x.txt' }, ok: false, error: 'already exists' },
+    ]);
+    const res = m.resolve('open it', r);
+    expect(res.status === 'one' && res.objects[0]!.ref).toBe('C:\\box\\done\\r.txt');
+  });
+
+  it('tool hint names the skills and names touched, not the rendered text', () => {
+    const m = new ShortTermMemory();
+    const r = made(m, [{ skill: 'files.create', args: { path: 'C:\\box\\idea.txt' }, ok: true }]);
+    expect(m.toolHint(r)).toBe('files.create idea.txt');
+  });
+});

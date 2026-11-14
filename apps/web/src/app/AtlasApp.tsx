@@ -47,7 +47,13 @@ import { loadLocalAiRuntime, type LocalAiRuntime } from '../atlas/buildIntellige
 import { Icons, Spinner, cn } from '@atlas/ui';
 import { TitleBar } from '../components/TitleBar';
 import { Conversation } from '../pages/Conversation';
-import { DEFAULT_SCROLL, SCROLL_CHANGED, cleanScroll, readScroll, type ScrollSettings } from '../atlas/scroll';
+import {
+  DEFAULT_SCROLL,
+  SCROLL_CHANGED,
+  cleanScroll,
+  readScroll,
+  type ScrollSettings,
+} from '../atlas/scroll';
 import { ContextMenu } from '../components/ContextMenu';
 import { ScreenShareBar, ShareTargetPicker } from '../components/ScreenShareBar';
 import { useAttachments } from '../atlas/useAttachments';
@@ -66,6 +72,7 @@ import { useWakeActivation } from '../speech/activation/useWakeActivation';
 import { usePresence } from '../atlas/presence';
 import { mayListenByItself } from '@atlas/core';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { InMindPanel } from '../components/InMindPanel';
 import { WatchIndicator } from '../components/WatchIndicator';
 import { UpdateBubble } from '../components/UpdateBubble';
 import { useUpdater } from '../update/useUpdater';
@@ -85,7 +92,13 @@ interface Loaded {
   executionMode: ExecutionMode;
 }
 
-export function AtlasApp({ platform: basePlatform, storage }: { platform: Platform; storage: Storage }) {
+export function AtlasApp({
+  platform: basePlatform,
+  storage,
+}: {
+  platform: Platform;
+  storage: Storage;
+}) {
   // Everything that tells you something goes through `notify`; wrapping it here makes the
   // Notifications settings (toast, sound, which sound) apply to reminders, alarms, timers and
   // watches alike, without any of them knowing the settings exist.
@@ -665,7 +678,11 @@ function Ready({
       listening.supported &&
       mayListenByItself(presence),
     // Atlas is using the microphone or the speakers itself: close this stream meanwhile, so there is never two of them.
-    paused: listening.state !== 'idle' || voice.state === 'speaking' || voice.state === 'loading' || screen === 'voice',
+    paused:
+      listening.state !== 'idle' ||
+      voice.state === 'speaking' ||
+      voice.state === 'loading' ||
+      screen === 'voice',
     sensitivity: listeningPrefs.clapSensitivity,
     trace: (line) => void platform.logDiagnostic?.('clap', line).catch(() => {}),
     onDouble: () => {
@@ -702,7 +719,11 @@ function Ready({
       (listeningPrefs.activation === 'wake' || listeningPrefs.activation === 'both') &&
       listening.supported &&
       mayListenByItself(presence),
-    paused: listening.state !== 'idle' || voice.state === 'speaking' || voice.state === 'loading' || screen === 'voice',
+    paused:
+      listening.state !== 'idle' ||
+      voice.state === 'speaking' ||
+      voice.state === 'loading' ||
+      screen === 'voice',
     phrase: listeningPrefs.wakePhrase,
     platform,
     onWake: (rest) => {
@@ -800,9 +821,12 @@ function Ready({
    * is no longer on screen is a small thing that makes the app feel like two
    * programs sharing a window.
    */
+  /** The "Keeping in mind" panel (2.10 short-term memory). Its contents are read on every render, so never stale. */
+  const [inMindOpen, setInMindOpen] = useState(false);
   const clearConversation = useCallback(() => {
     voice.stop();
     atlas.clear();
+    setInMindOpen(false);
   }, [voice, atlas]);
 
   const [settingsSection, setSettingsSection] = useState<string | undefined>(undefined);
@@ -887,28 +911,37 @@ function Ready({
 
   return (
     <ReviewProvider platform={platform}>
-    <div className="bg-background text-foreground flex h-full flex-col">
-      <TitleBar
-        platform={platform}
-        onLogoClick={goHome}
-        back={
-          screen === 'settings'
-            ? {
-                label: returnTo === 'voice' ? 'Back to voice' : 'Back to your conversation',
-                onClick: closeSettings,
-              }
-            : undefined
-        }
-        right={
-          <>
-            <WatchIndicator watches={atlas.watches} onOpen={() => openSettings('watches')} />
-            <ThemeToggle />
-            {atlas.entries.length > 0 && screen === 'conversation' && (
-              <ChromeButton label="Clear conversation" onClick={clearConversation}>
-                <Icons.Trash2 className="h-3.5 w-3.5" />
-              </ChromeButton>
-            )}
-            {/*
+      <div className="bg-background text-foreground flex h-full flex-col">
+        <TitleBar
+          platform={platform}
+          onLogoClick={goHome}
+          back={
+            screen === 'settings'
+              ? {
+                  label: returnTo === 'voice' ? 'Back to voice' : 'Back to your conversation',
+                  onClick: closeSettings,
+                }
+              : undefined
+          }
+          right={
+            <>
+              <WatchIndicator watches={atlas.watches} onOpen={() => openSettings('watches')} />
+              <ThemeToggle />
+              {atlas.entries.length > 0 && screen === 'conversation' && (
+                <ChromeButton
+                  label="What Atlas is keeping in mind"
+                  onClick={() => setInMindOpen((open) => !open)}
+                  active={inMindOpen}
+                >
+                  <Icons.Brain className="h-3.5 w-3.5" />
+                </ChromeButton>
+              )}
+              {atlas.entries.length > 0 && screen === 'conversation' && (
+                <ChromeButton label="Clear conversation" onClick={clearConversation}>
+                  <Icons.Trash2 className="h-3.5 w-3.5" />
+                </ChromeButton>
+              )}
+              {/*
               Speech has a switch where it can be reached, not only three
               screens deep in Settings. Two jobs in one control on purpose:
               while Atlas is talking it stops him mid-sentence, and otherwise
@@ -916,225 +949,241 @@ function Ready({
               means wanting the other, and a separate "stop" button that only
               appears while a voice is playing is a target that moves.
             */}
-            {speechVoices.length > 0 && (
-              <ChromeButton
-                label={
-                  voice.state === 'speaking'
-                    ? 'Stop talking'
-                    : speech.enabled
-                      ? 'Turn off speaking'
-                      : 'Read replies aloud'
-                }
-                active={speech.enabled}
-                onClick={() => {
-                  if (voice.state === 'speaking' || voice.state === 'loading') {
-                    voice.stop();
-                    // Pressing it mid-sentence means "be quiet now", not
-                    // "never speak again" — the preference is left alone.
-                    return;
+              {speechVoices.length > 0 && (
+                <ChromeButton
+                  label={
+                    voice.state === 'speaking'
+                      ? 'Stop talking'
+                      : speech.enabled
+                        ? 'Turn off speaking'
+                        : 'Read replies aloud'
                   }
-                  onSpeechChange({ enabled: !speech.enabled });
-                }}
-              >
-                {speech.enabled ? (
-                  <Icons.Volume2 className="h-3.5 w-3.5" />
-                ) : (
-                  <Icons.VolumeX className="h-3.5 w-3.5" />
-                )}
-              </ChromeButton>
-            )}
-            {/* The truth about the microphone, whenever Atlas has it open for a double clap: read from the real stream,
+                  active={speech.enabled}
+                  onClick={() => {
+                    if (voice.state === 'speaking' || voice.state === 'loading') {
+                      voice.stop();
+                      // Pressing it mid-sentence means "be quiet now", not
+                      // "never speak again" — the preference is left alone.
+                      return;
+                    }
+                    onSpeechChange({ enabled: !speech.enabled });
+                  }}
+                >
+                  {speech.enabled ? (
+                    <Icons.Volume2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Icons.VolumeX className="h-3.5 w-3.5" />
+                  )}
+                </ChromeButton>
+              )}
+              {/* The truth about the microphone, whenever Atlas has it open for a double clap: read from the real stream,
                 and a click switches the clap trigger off (which closes the stream). */}
-            {(clap.live || wake.live) && (
-              <button
-                type="button"
-                onClick={() => onListeningChange({ activation: 'off' })}
-                title={`The microphone is open to hear ${clap.live && wake.live ? 'a double clap or' : clap.live ? 'a double clap' : ''}${wake.live ? ` "${listeningPrefs.wakePhrase}"` : ''}. Nothing is stored. Click to switch it off.`}
-                aria-label="The microphone is open for a hands-free start. Click to switch off."
-                className="border-border text-foreground-muted hover:text-foreground flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition"
-              >
-                <span className="bg-accent h-1.5 w-1.5 animate-pulse rounded-full" />
-                <Icons.Mic className="h-3 w-3" />
-                {clap.live && wake.live ? 'Listening for a clap or phrase' : clap.live ? 'Listening for a clap' : `Listening for “${listeningPrefs.wakePhrase}”`}
-              </button>
-            )}
-            {/* Listening is a place, so it gets a door in the chrome next to
+              {(clap.live || wake.live) && (
+                <button
+                  type="button"
+                  onClick={() => onListeningChange({ activation: 'off' })}
+                  title={`The microphone is open to hear ${clap.live && wake.live ? 'a double clap or' : clap.live ? 'a double clap' : ''}${wake.live ? ` "${listeningPrefs.wakePhrase}"` : ''}. Nothing is stored. Click to switch it off.`}
+                  aria-label="The microphone is open for a hands-free start. Click to switch off."
+                  className="border-border text-foreground-muted hover:text-foreground flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition"
+                >
+                  <span className="bg-accent h-1.5 w-1.5 animate-pulse rounded-full" />
+                  <Icons.Mic className="h-3 w-3" />
+                  {clap.live && wake.live
+                    ? 'Listening for a clap or phrase'
+                    : clap.live
+                      ? 'Listening for a clap'
+                      : `Listening for “${listeningPrefs.wakePhrase}”`}
+                </button>
+              )}
+              {/* Listening is a place, so it gets a door in the chrome next to
                 Settings rather than a control in the composer. The button is
                 absent — not disabled — in a build that cannot listen or with
                 the microphone switched off in Settings: an affordance that
                 explains why it does nothing is still an affordance that does
                 nothing. */}
-            {listening.supported && listeningPrefs.enabled && (
+              {listening.supported && listeningPrefs.enabled && (
+                <ChromeButton
+                  label={screen === 'voice' ? 'Back to Atlas' : 'Talk to Atlas'}
+                  active={screen === 'voice'}
+                  onClick={() => {
+                    // Opening the voice screen is a gesture, and it is followed
+                    // within seconds by speech. Both costs that would otherwise
+                    // land in front of the first sentence are paid here instead:
+                    // opening the audio device, and loading the voice model.
+                    voice.prime();
+                    // Deliberately not awaited and deliberately not surfaced. A
+                    // warm-up that fails costs a slower first sentence and
+                    // nothing else, and a screen that refused to open because a
+                    // model could not be preloaded would be far worse than one
+                    // that is briefly slow.
+                    void platform.warmSpeech?.().catch(() => {});
+                    setScreen(screen === 'voice' ? 'conversation' : 'voice');
+                  }}
+                >
+                  <Icons.AudioLines className="h-3.5 w-3.5" />
+                </ChromeButton>
+              )}
               <ChromeButton
-                label={screen === 'voice' ? 'Back to Atlas' : 'Talk to Atlas'}
-                active={screen === 'voice'}
-                onClick={() => {
-                  // Opening the voice screen is a gesture, and it is followed
-                  // within seconds by speech. Both costs that would otherwise
-                  // land in front of the first sentence are paid here instead:
-                  // opening the audio device, and loading the voice model.
-                  voice.prime();
-                  // Deliberately not awaited and deliberately not surfaced. A
-                  // warm-up that fails costs a slower first sentence and
-                  // nothing else, and a screen that refused to open because a
-                  // model could not be preloaded would be far worse than one
-                  // that is briefly slow.
-                  void platform.warmSpeech?.().catch(() => {});
-                  setScreen(screen === 'voice' ? 'conversation' : 'voice');
-                }}
+                label={screen === 'settings' ? 'Back to Atlas' : 'Settings'}
+                active={screen === 'settings'}
+                spin
+                onClick={() => (screen === 'settings' ? closeSettings() : openSettings())}
               >
-                <Icons.AudioLines className="h-3.5 w-3.5" />
+                <Icons.Settings className="h-3.5 w-3.5" />
               </ChromeButton>
-            )}
-            <ChromeButton
-              label={screen === 'settings' ? 'Back to Atlas' : 'Settings'}
-              active={screen === 'settings'}
-              spin
-              onClick={() => (screen === 'settings' ? closeSettings() : openSettings())}
-            >
-              <Icons.Settings className="h-3.5 w-3.5" />
-            </ChromeButton>
-          </>
-        }
-      />
+            </>
+          }
+        />
 
-      <div
-        className={cn(
-          'duration-base flex min-h-0 flex-1 flex-col transition-opacity',
-          homeFading && 'opacity-0',
-        )}
-      >
-        {screen === 'voice' ? (
-          <VoiceScreen
-            phase={phase}
-            level={voiceLevel}
-            bands={voiceBands}
-            heard={heard}
-            reply={lastReply}
-            greeting={atlas.greeting}
-            handsFree={listeningPrefs.handsFree}
-            error={listening.error}
-            onToggle={toggleMic}
-            onClose={() => setScreen('conversation')}
-          />
-        ) : screen === 'conversation' ? (
-          <Conversation
-            scrollSpeed={scroll.speed}
-            entries={atlas.entries}
-            busy={atlas.busy}
-            awaitingAnswer={atlas.awaitingAnswer}
-            thinkLonger={
-              atlas.hasModel
-                ? { on: atlas.thinkLonger, onToggle: atlas.toggleThinkLonger }
-                : undefined
-            }
-            memory={atlas.memory}
-            greeting={atlas.greeting}
-            atlasName={atlas.atlasName}
-            onAsk={askWithContext}
-            onRunAction={atlas.runAction}
-            onAnswerConfirm={atlas.answerConfirm}
-            onAnswerClarify={atlas.answerClarify}
-            onCopy={atlas.copy}
-            onAskAgain={askAloud}
-            executionMode={executionMode}
-            onCycleExecutionMode={cycleExecutionMode}
-            dictation={
-              listening.supported && listeningPrefs.enabled
-                ? {
-                    active: listening.state !== 'idle',
-                    transcribing: listening.transcribing,
-                    onToggle: toggleMic,
-                  }
-                : undefined
-            }
-            dictated={dictated}
-            onStop={atlas.requestHalt}
-            stopKey={stopKey}
-            halted={atlas.halt !== null}
-            onResume={() => void atlas.resume()}
-            interruptedRun={atlas.interruptedRun}
-            onResumeInterrupted={atlas.resumeInterrupted}
-            onDismissInterrupted={atlas.dismissInterrupted}
-            activeRun={activeRun}
-            draft={draft.current}
-            onDraftChange={onDraftChange}
-            attachments={attachments.items}
-            onRemoveAttachment={attachments.remove}
-            onExtractAttachment={(id) => void attachments.extractText(id)}
-            subscribeFileDrag={platform.onFileDrag?.bind(platform)}
-            onDropFiles={(paths) => void attachments.addPaths(paths)}
-            contextButton={
-              <ContextMenu
-                platform={platform}
-                capabilities={capabilities}
-                busy={attachments.busy}
-                onAddFiles={(options) => void attachments.addFiles(options)}
-                onTakeScreenshot={() => void takeScreenshot()}
-                onShareScreen={() => setSharePickerOpen(true)}
-                sharing={share.target !== null}
-                onStopSharing={share.stop}
+        <div
+          className={cn(
+            'duration-base flex min-h-0 flex-1 flex-col transition-opacity',
+            homeFading && 'opacity-0',
+          )}
+        >
+          {screen === 'voice' ? (
+            <VoiceScreen
+              phase={phase}
+              level={voiceLevel}
+              bands={voiceBands}
+              heard={heard}
+              reply={lastReply}
+              greeting={atlas.greeting}
+              handsFree={listeningPrefs.handsFree}
+              error={listening.error}
+              onToggle={toggleMic}
+              onClose={() => setScreen('conversation')}
+            />
+          ) : screen === 'conversation' ? (
+            <>
+              {inMindOpen && atlas.entries.length > 0 && (
+                <InMindPanel
+                  snapshot={atlas.shortTermSnapshot()}
+                  onForget={() => {
+                    atlas.forgetShortTerm();
+                    setInMindOpen(false);
+                  }}
+                  onClose={() => setInMindOpen(false)}
+                />
+              )}
+              <Conversation
+                scrollSpeed={scroll.speed}
+                entries={atlas.entries}
+                busy={atlas.busy}
+                awaitingAnswer={atlas.awaitingAnswer}
+                thinkLonger={
+                  atlas.hasModel
+                    ? { on: atlas.thinkLonger, onToggle: atlas.toggleThinkLonger }
+                    : undefined
+                }
+                memory={atlas.memory}
+                greeting={atlas.greeting}
+                atlasName={atlas.atlasName}
+                onAsk={askWithContext}
+                onRunAction={atlas.runAction}
+                onAnswerConfirm={atlas.answerConfirm}
+                onAnswerClarify={atlas.answerClarify}
+                onCopy={atlas.copy}
+                onAskAgain={askAloud}
+                executionMode={executionMode}
+                onCycleExecutionMode={cycleExecutionMode}
+                dictation={
+                  listening.supported && listeningPrefs.enabled
+                    ? {
+                        active: listening.state !== 'idle',
+                        transcribing: listening.transcribing,
+                        onToggle: toggleMic,
+                      }
+                    : undefined
+                }
+                dictated={dictated}
+                onStop={atlas.requestHalt}
+                stopKey={stopKey}
+                halted={atlas.halt !== null}
+                onResume={() => void atlas.resume()}
+                interruptedRun={atlas.interruptedRun}
+                onResumeInterrupted={atlas.resumeInterrupted}
+                onDismissInterrupted={atlas.dismissInterrupted}
+                activeRun={activeRun}
+                draft={draft.current}
+                onDraftChange={onDraftChange}
+                attachments={attachments.items}
+                onRemoveAttachment={attachments.remove}
+                onExtractAttachment={(id) => void attachments.extractText(id)}
+                subscribeFileDrag={platform.onFileDrag?.bind(platform)}
+                onDropFiles={(paths) => void attachments.addPaths(paths)}
+                contextButton={
+                  <ContextMenu
+                    platform={platform}
+                    capabilities={capabilities}
+                    busy={attachments.busy}
+                    onAddFiles={(options) => void attachments.addFiles(options)}
+                    onTakeScreenshot={() => void takeScreenshot()}
+                    onShareScreen={() => setSharePickerOpen(true)}
+                    sharing={share.target !== null}
+                    onStopSharing={share.stop}
+                  />
+                }
+                shareBar={
+                  <ScreenShareBar
+                    share={share}
+                    onAttachFrame={attachCurrentFrame}
+                    onChangeTarget={() => setSharePickerOpen(true)}
+                  />
+                }
               />
-            }
-            shareBar={
-              <ScreenShareBar
-                share={share}
-                onAttachFrame={attachCurrentFrame}
-                onChangeTarget={() => setSharePickerOpen(true)}
-              />
-            }
-          />
-        ) : (
-          <Settings
-            key={settingsSection ?? 'general'}
-            initialSection={settingsSection}
-            platform={platform}
-            storage={storage}
-            capabilities={capabilities}
-            skills={atlas.skills}
-            memory={atlas.memory}
-            executionMode={executionMode}
-            onExecutionModeChange={onExecutionModeChange}
-            voiceProfile={voiceProfile}
-            onVoiceProfileChange={onVoiceProfileChange}
-            localAi={localAi}
-            activeProviderId={activeProviderId}
-            cloudProviders={cloudProviders}
-            onProviderChange={onProviderChange}
-            speech={speech}
-            speechVoices={speechVoices}
-            onSpeechChange={onSpeechChange}
-            onSpeechPreview={onSpeechPreview}
-            onSpeechStop={onSpeechStop}
-            speechError={voice.lastError}
-            listening={listeningPrefs}
-            listeningSupported={listening.supported}
-            onListeningChange={onListeningChange}
-            updater={updater}
-            watches={atlas.watches}
-            tasks={atlas.tasks}
-            onTaskResume={() => {
-              // The questions about a stopped task are asked in the conversation, as cards.
-              setScreen('conversation');
-              void atlas.ask('resume the task');
-            }}
-            setups={atlas.setups}
-          />
-        )}
-      </div>
+            </>
+          ) : (
+            <Settings
+              key={settingsSection ?? 'general'}
+              initialSection={settingsSection}
+              platform={platform}
+              storage={storage}
+              capabilities={capabilities}
+              skills={atlas.skills}
+              memory={atlas.memory}
+              executionMode={executionMode}
+              onExecutionModeChange={onExecutionModeChange}
+              voiceProfile={voiceProfile}
+              onVoiceProfileChange={onVoiceProfileChange}
+              localAi={localAi}
+              activeProviderId={activeProviderId}
+              cloudProviders={cloudProviders}
+              onProviderChange={onProviderChange}
+              speech={speech}
+              speechVoices={speechVoices}
+              onSpeechChange={onSpeechChange}
+              onSpeechPreview={onSpeechPreview}
+              onSpeechStop={onSpeechStop}
+              speechError={voice.lastError}
+              listening={listeningPrefs}
+              listeningSupported={listening.supported}
+              onListeningChange={onListeningChange}
+              updater={updater}
+              watches={atlas.watches}
+              tasks={atlas.tasks}
+              onTaskResume={() => {
+                // The questions about a stopped task are asked in the conversation, as cards.
+                setScreen('conversation');
+                void atlas.ask('resume the task');
+              }}
+              setups={atlas.setups}
+            />
+          )}
+        </div>
 
-      {/* Outside the screen switch: a share started from the conversation
+        {/* Outside the screen switch: a share started from the conversation
           must stay controllable after opening Settings, and the picker has to
           be reachable from wherever "share something else" was pressed. */}
-      <UpdateBubble updater={updater} />
+        <UpdateBubble updater={updater} />
 
-      <ShareTargetPicker
-        open={sharePickerOpen}
-        onClose={() => setSharePickerOpen(false)}
-        share={share}
-        onPick={startShare}
-      />
-    </div>
+        <ShareTargetPicker
+          open={sharePickerOpen}
+          onClose={() => setSharePickerOpen(false)}
+          share={share}
+          onPick={startShare}
+        />
+      </div>
     </ReviewProvider>
   );
 }

@@ -1541,6 +1541,10 @@ export function useAtlas(
     answerClarify,
     clear,
     copy,
+    /** What Atlas is keeping in mind about this conversation (2.10 short-term memory), for the "Keeping in mind" panel. */
+    shortTermSnapshot: () => engine.shortTermMemory(),
+    /** Let go of it. Never touches a file or the transcript. */
+    forgetShortTerm: () => engine.clearShortTermMemory(),
     /**
      * The engine's own bus, for a surface that wants to watch rather than
      * ask — the activity panel subscribes to `activity:step` on it. Handed

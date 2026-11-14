@@ -79,7 +79,7 @@ import { resultRows } from './skills/web-search-skills';
 import { gatherEvidence } from './web/pipeline';
 import { buildEvidencePrompt, formatEvidenceFallback, formatEvidenceFooter } from './web/evidence';
 import { refusalFor, screenRequest } from './safety/content-policy';
-import { ShortTermMemory, type RecordedStep, type ShortTermSnapshot } from './memory/short-term';
+import { ShortTermMemory, type MemoryObject, type RecordedStep, type Resolution, type ShortTermSnapshot } from './memory/short-term';
 import { USE_RULES } from './safety/use-rules';
 import { normalizeRequest } from './text/normalize';
 import { buildSentenceFor, isBuildItRedirect, openTargetOf } from './text/build-redirect';
@@ -194,6 +194,22 @@ export const LOOKUP_ASK =
 /** A command that names nothing but a pronoun: "clean it up", "fix that", "delete those". */
 const BARE_REFERENCE = /^\s*(?:please\s+)?(?:[a-z]+)\s+(?:it|this|that|them|those|these)(?:\s+(?:up|out|off|away|now|again|please|for me))*\s*[.!]*$/i;
 const LOOKUP_REPLY = /^\s*LOOKUP:\s*(.+)/i;
+/** Why an agent task stopped, in words, for short-term memory's "not done yet". */
+const STOP_WORDS: Record<string, string> = {
+  budget: 'it ran out of steps',
+  'no-provider': 'the connection to the model was lost',
+  malformed: 'the model gave unusable replies',
+  'repeated-failure': 'the same step kept failing',
+  declined: 'the user said no to a step',
+  halted: 'the user stopped it',
+  'needs-input': 'it needed an answer from the user',
+};
+/** "What are you keeping in mind?" — the conversation's short-term memory, not the long-term "what do you remember". */
+export const SHOW_SHORT_TERM =
+  /^\s*(?:hey\s+atlas,?\s+)?(?:what\s+(?:are\s+you|you're)\s+keeping\s+in\s+mind|what(?:'s|\s+is)\s+(?:in|on)\s+your\s+(?:short[-\s]term\s+memory|mind)|what\s+do\s+you\s+remember\s+(?:about\s+|from\s+)?(?:this|our)\s+conversation|show\s+(?:me\s+)?your\s+short[-\s]term\s+memory)\s*(?:right\s+now|now)?\s*[?.!]*$/i;
+/** "Forget that" — let go of this conversation's short-term memory. Long-term "forget that my X" is not this. */
+export const CLEAR_SHORT_TERM =
+  /^\s*(?:please\s+|ok(?:ay)?,?\s+)?(?:forget\s+(?:that|it|this|all\s+(?:of\s+)?that|what\s+we\s+(?:just\s+)?(?:did|were\s+doing|talked\s+about)|this\s+conversation|everything\s+(?:from\s+)?(?:this\s+conversation|we\s+(?:just\s+)?did))|clear\s+your\s+short[-\s]term\s+memory)\s*[?.!]*$/i;
 
 /**
  * A short follow-up that only makes sense with the previous request: "fix that", "what does it say?", "actually,
@@ -461,13 +477,19 @@ export class Engine {
     const steps: RecordedStep[] = agentSteps.length
       ? agentSteps.map((st) => ({ skill: st.skill, args: st.args, ok: st.ok, report: st.summary, ...(st.verified ? { verified: st.verified } : {}) }))
       : outcome.outcomes.map((o, i) => ({ skill: o.skill, args: plan.steps[i]?.args ?? {}, ok: o.ok, report: o.message, error: o.error }));
-    this.shortTerm.recordSteps(steps);
+    // An agent's own final message is its conclusion (what it found); for a plain plan the steps' reports say it all.
+    const conclusion = agentSteps.length ? outcome.outcomes.find((o) => o.skill === 'agent.solve')?.message : undefined;
+    this.shortTerm.recordSteps(steps, conclusion);
     // An agent task that stopped before the end leaves something open.
     for (const o of outcome.outcomes) {
       const data = o.data as { stoppedBecause?: string; goal?: string } | undefined;
       if (o.skill === 'agent.solve' && data?.stoppedBecause && data.stoppedBecause !== 'done' && data.stoppedBecause !== 'planned') {
         const goal = String(plan.steps[0]?.args?.goal ?? '').trim();
-        this.shortTerm.recordOpen(`“${goal.slice(0, 120)}” stopped before the end (${data.stoppedBecause})`);
+        // Said so it cannot be read as "do all of that again": what already worked is listed as done, separately.
+        const did = steps.some((st) => st.ok);
+        this.shortTerm.recordOpen(
+          `“${goal.slice(0, 120)}” was interrupted (${STOP_WORDS[data.stoppedBecause] ?? data.stoppedBecause})${did ? '; the steps that worked are listed above as already done, so only what is missing is left' : ''}`,
+        );
       }
     }
   }
@@ -516,14 +538,50 @@ export class Engine {
     this.live.add(controller);
     // A new request in this conversation's short-term memory. Follow-ups a skill hands over (`followUp`) are part of it.
     this.currentRequest = this.shortTerm.beginRequest(raw);
+    const said: string[] = [];
     try {
-      return await this.askWith(raw, io, controller.signal, options);
+      return await this.askWith(raw, this.remembering(io, said), controller.signal, options);
     } catch (err) {
       if (err instanceof HaltedError) return { ok: false, mode: 'halted' };
       throw err;
     } finally {
       this.live.delete(controller);
+      // What Atlas said back, as one turn (the chat model sees it with the next request; see `converse`).
+      if (said.length) this.shortTerm.recordReply(said.join('\n'));
     }
+  }
+
+  /**
+   * The same io, noting what Atlas says (for the conversation's short-term memory) and when the person says no to a
+   * card or picks an answer (a decision, never permission). A "yes" is not recorded: what it allowed is in what ran.
+   * Built on the original object so its own methods keep working exactly as before.
+   */
+  private remembering(io: EngineIO, said: string[]): EngineIO {
+    const memory = this.shortTerm;
+    const wrapped = Object.create(io) as EngineIO;
+    wrapped.say = (text, opts) => {
+      if (text) said.push(text);
+      io.say(text, opts);
+    };
+    wrapped.confirm = async (question, detail, opts) => {
+      const yes = await io.confirm(question, detail, opts);
+      if (!yes) memory.recordDecision(`said no to “${question.replace(/^\W+/, '').slice(0, 120)}”`);
+      return yes;
+    };
+    if (io.stream) {
+      wrapped.stream = () => {
+        const s = io.stream!();
+        if (!s) return s;
+        return {
+          append: (chunk: string) => s.append(chunk),
+          finish: (full: string) => {
+            if (full) said.push(full);
+            s.finish(full);
+          },
+        };
+      };
+    }
+    return wrapped;
   }
 
   private async askWith(
@@ -563,6 +621,20 @@ export class Engine {
     // 0z. (2.10 Phase 3) "resume my task": pick an interrupted agent task up where it stopped. Only when a run store
     //     is configured; otherwise this phrase is left to the rules as before.
     if (this.agentRuns && RESUME_TASK.test(raw)) return this.resumeAgentTask(io, ctx, signal);
+
+    // 0y. (2.10 M5) What Atlas is keeping in mind about THIS conversation, and letting go of it. Answered here because
+    //     only the engine holds it; long-term memory ("what do you remember", "forget that my …") keeps its own rules.
+    if (SHOW_SHORT_TERM.test(raw)) {
+      const text = this.shortTerm.describe();
+      io.say(text);
+      return { ok: true, mode: 'chat', text };
+    }
+    if (CLEAR_SHORT_TERM.test(raw)) {
+      this.clearShortTermMemory();
+      const text = "Okay, I've let go of what we were just doing. A follow-up from here starts fresh.";
+      io.say(text);
+      return { ok: true, mode: 'chat', text };
+    }
 
     // 1. Grammar — the fast path. Parsing is pure: it reads the text and
     //    builds a plan object, and nothing runs until the executor is handed
@@ -724,10 +796,27 @@ export class Engine {
     //     Atlas's record of the previous request as context. Before the one-shot planner, which would see the
     //     sentence with no context at all. Without a model or the Universal Agent it carries on exactly as before.
     const previous = this.previousTask();
+    /** (2.10 M2) What "it" / "that file" / "the folder you just made" means, from Atlas's own record. */
+    let resolution: Resolution = { status: 'none', reference: null };
     if (previous && refersBack(understood)) {
-      const solved = await this.offerToSolve(understood, ctx, io, signal, true, previous);
+      resolution = this.shortTerm.resolve(understood, this.currentRequest);
+      // Several things fit a singular "it": ask which, rather than let a model guess (a guess can touch the wrong file).
+      if (resolution.status === 'several' && this.modelAllowed()) {
+        const chosen = await this.askWhichOne(resolution, ctx, io);
+        if (!chosen) return { ok: false, mode: 'chat', error: 'needs-input' };
+        this.shortTerm.recordDecision(`by “${resolution.reference.phrase}” they meant ${chosen.ref}`);
+        resolution = { status: 'one', reference: resolution.reference, objects: [chosen] };
+      }
+      const context = this.shortTerm.render({ forRequest: this.currentRequest, resolution }) ?? previous;
+      const solved = await this.offerToSolve(understood, ctx, io, signal, true, context, this.shortTerm.toolHint(this.currentRequest));
       if (solved) return solved;
     }
+    // The one-shot planner sees only the sentence, so a resolved reference is spelled out for it (no quotes: quoted text
+    // is held to be copied exactly). Delete-grounding reads the request's words, not its paths, so this grounds nothing.
+    const forPlanner =
+      resolution.status === 'one' && resolution.objects.length === 1
+        ? `${understood} (${resolution.reference.phrase} = ${resolution.objects[0]!.ref})`
+        : understood;
 
     // 2b. A drawing: "draw me a house". The connected model writes an SVG, Atlas checks and rebuilds it (general/sketch.ts).
     const sketchAsked = readSketchRequest(raw);
@@ -743,7 +832,7 @@ export class Engine {
       return { ok: false, mode: 'chat', error: 'needs-input' };
     }
     if (instruction) {
-      const proposed = await this.planWithAI(understood, signal);
+      const proposed = await this.planWithAI(forPlanner, signal);
       // A model's one-shot plan is held to the same standard as a rule's: a request with several jobs that came
       // back with fewer steps (or steps the capability index does not recognise for those parts) is not run as
       // if it were the whole answer. It is offered to the step-by-step agent instead; if that does not apply,
@@ -949,7 +1038,36 @@ export class Engine {
    * the caller carries on exactly as before. Plan First and Confirm Actions ask before starting; in every mode each
    * action the agent then takes is judged by that mode exactly as the same action typed by the person would be.
    */
-  private async offerToSolve(text: string, ctx: SkillContext, io: EngineIO, signal: HaltSignal, local = false, context?: string): Promise<AskOutcome | null> {
+  /**
+   * Several earlier things fit "it": the person picks one. Null when they did not (or this surface cannot ask), after
+   * saying what the choices were, so nothing is guessed.
+   */
+  private async askWhichOne(resolution: Extract<Resolution, { status: 'several' }>, ctx: SkillContext, io: EngineIO): Promise<MemoryObject | null> {
+    const options = resolution.objects;
+    const question = `Which one do you mean by “${resolution.reference.phrase}”?`;
+    if (!ctx.clarify) {
+      io.say(`${question} ${options.map((o) => o.ref).join(', or ')}?`);
+      return null;
+    }
+    const answer = await ctx.clarify({
+      question,
+      choices: [
+        ...options.map((o, n) => ({ id: `o${n}`, label: o.ref, value: o.ref })),
+        { id: 'other', label: 'Something else', input: { placeholder: 'Type the file or folder' } },
+      ],
+    });
+    if (answer.kind === 'choice') return options[Number(answer.id.slice(1))] ?? null;
+    if (answer.kind === 'text') {
+      const said = answer.text.trim().toLowerCase();
+      // A choice's own value comes back as text on some surfaces; anything else is a new request, not a pick.
+      const hit = options.find((o) => o.ref.toLowerCase() === said || o.ref.toLowerCase().endsWith(`\\${said}`) || o.ref.toLowerCase().endsWith(`/${said}`));
+      if (hit) return hit;
+      io.say('Okay. Tell me the full path of the one you mean and what to do with it.');
+    }
+    return null;
+  }
+
+  private async offerToSolve(text: string, ctx: SkillContext, io: EngineIO, signal: HaltSignal, local = false, context?: string, toolHint?: string): Promise<AskOutcome | null> {
     // An instruction whose only object is a pronoun ("clean it up", "fix that") with nothing earlier for it to mean:
     // ask what is meant. Starting the agent would make it guess, and a guess here can touch the wrong thing.
     if (!context && !this.previousTask() && BARE_REFERENCE.test(text)) {
@@ -976,7 +1094,7 @@ export class Engine {
         return { ok: false, mode: 'chat', error: 'declined' };
       }
     }
-    const plan: Plan = { source: 'ai', intent: 'agent-solve', steps: [{ skill: 'agent.solve', args: { goal: text.trim(), ...(context ? { context } : {}) } }], confidence: 0.6 };
+    const plan: Plan = { source: 'ai', intent: 'agent-solve', steps: [{ skill: 'agent.solve', args: { goal: text.trim(), ...(context ? { context } : {}), ...(context && toolHint ? { toolHint } : {}) } }], confidence: 0.6 };
     // Starting the agent is not itself an action on the machine; its own steps ask for themselves.
     const outcome = await this.executor.run(plan, ctx, { ...this.executorOptions(signal), approvedStep: (st) => st.skill === 'agent.solve' });
     this.bus.emit('engine:done', { mode: 'command', plan, outcome });
@@ -1324,7 +1442,9 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
         : aboutAtlas
           ? `${this.identityFacts(provider)}\n\n${text}`
           : text;
-    const body = cannotCheck + (mayLookUp ? `${LOOKUP_ASK}\n\n${asked}` : asked);
+    // 2.10 M3: the recent conversation, so "give me an example" follows "explain X". Fenced as data; bounded.
+    const earlier = this.shortTerm.renderTurns({ forRequest: this.currentRequest }) ?? '';
+    const body = earlier + cannotCheck + (mayLookUp ? `${LOOKUP_ASK}\n\n${asked}` : asked);
     return this.converseWithProvider(
       provider,
       this.styled(body),

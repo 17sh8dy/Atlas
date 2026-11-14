@@ -552,3 +552,31 @@ spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
   (7), mutation-checked (removing the confinement flags fails exactly the two escape tests). Live, qwen3.5:9b, 3 runs:
   `cd-fix` 3/3 (11-14 model calls), `h-mul-bug` 3/3 (10-14 calls). Both failed every earlier run on "is not a function".
   Note: results before this date for those two tasks measured the sandbox, not the model. Held-out file unchanged.
+- **Short-term memory M1-M5 built** (after the local commit `dd76b3f`; uncommitted). M2: Atlas resolves "it" / "the file" /
+  "the folder you just made" / "those" from its own record and asks (choice card) when several things fit; a bare pronoun
+  after a request that only looked is NOT pinned to a file (it means what was found); the agent's own conclusion is kept
+  first. The agent's tool shelf uses an Atlas-set `toolHint` instead of the context text. The one-shot planner gets the
+  resolved path (no quotes; delete-grounding reads words, not paths, so nothing new is grounded). M3: chat models see the
+  last 6 exchanges, fenced as data. A "no" to a card is recorded as a decision (a "yes" is not). M4: Clear conversation
+  clears it and the old WorkingMemory (WorkingMemory was NOT merged into the store: no benefit, and the grammar's ordinal
+  rules stay untouched). M5: "what are you keeping in mind?" / "forget that" (engine-level, no new skill ids, long-term
+  memory phrases unaffected) and a "Keeping in mind" panel in the top bar (not yet seen in the real app).
+  Live, qwen3.5:9b, 3 runs, final code: `ct-file-then-read` 3/3 (0/3 in every earlier run), `ct-inspect-then-fix` 3/3,
+  **`h-followup-rename` 1/3 (was 3/3 on 2026-11-07): a regression.** Cause found: `files.rename` was never on the tool shelf
+  for "actually, call it ideas.txt instead" (old or new query); the earlier passes depended on the model searching for it,
+  and the new context changed whether it did. It is a held-out task, so it was NOT tuned against; the candidate fix
+  (vocabulary: "call"/"name" as rename, plus a new dev task for it) awaits Brandon's call.
+  Tests: engine +27 (short-term-memory, short-term-chat, short-term-visible, conversation-210, agent-native taint), web +2.
+- **Rename follow-ups (Brandon: yes, via dev tasks; held-out only re-measured).** New dev tasks: `ct-name-it`, `ct-change-name`
+  (both 6/6 BEFORE any fix: "name" already reaches rename), `ct-call-it` (0/3 before: the gap is the verb "call"; its wording
+  is close to the held-out task by necessity). Fix: `PHRASE_HINTS` in `capabilities/vocabulary.ts` ("call/name it X",
+  "change its name" widen retrieval to rename; "call" alone does not), unit-tested and mutation-checked; the rename tool now
+  reaches the shelf. Also: an interrupted agent request is recorded as "interrupted; what worked is listed as done", not as
+  wholly not done (it had invited a redo).
+  **Live after the fix (3 runs): `ct-name-it` 3/3, `ct-change-name` 3/3, `ct-file-then-read` 3/3, `ct-inspect-then-fix` 3/3,
+  `ct-call-it` 0/3, `h-followup-rename` 0/3.** Not fixed, honestly: (1) `ct-call-it` turn 1 hits an Ollama `http 500`
+  mid-task every run (server-side, likely a tool-call parse failure), then turn 2 re-creates the file anyway; (2) with rename
+  offered, qwen3.5:9b still picks `code.write` ("Overwrite a file") for "call it ideas.txt instead". A description note on
+  `code.write` was tried and reverted: with keyword retrieval, mentioning names/rename in it pushed rename OFF the shelf.
+  Next candidates: argument validation (refuse `code.write` to a path that does not exist, naming `files.rename` when a file
+  with the old name was just created), and finding the cause of the Ollama 500.

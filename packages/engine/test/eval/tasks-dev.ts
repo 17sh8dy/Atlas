@@ -67,6 +67,13 @@ export const DEV_TASKS: EvalTask[] = [
 
   // ── continuity: the second request depends on the first ───────────────────────────────────────────────────────
   { id: 'ct-inspect-then-fix', category: 'continuity', needsModel: true, mode: 'doItPlus', request: ['inspect the code in {root}\\app and tell me if anything looks wrong', 'fix that'], sandbox: { files: BUGGY_PROJECT }, expect: contains('app/calc.js', /return a \+ b/) },
+  // 2026-11-13: a rename said as "name it X" / "change its name": added after h-followup-rename (held-out) showed the
+  // rename tool was never offered for that wording. Fixes are measured on these, never on the held-out task.
+  { id: 'ct-name-it', category: 'continuity', needsModel: true, request: ['create a file called draft.md in {root} containing "hello"', 'on second thought, name it final.md'], expect: all(exists('final.md'), missing('draft.md')) },
+  // Both of the above passed 6/6 before any fix: the gap is the verb "call". This one uses it (close to the held-out
+  // wording by necessity; recorded in PLAN-2.10.md).
+  { id: 'ct-call-it', category: 'continuity', needsModel: true, request: ['make a file named todo.md in {root} containing "buy bread"', "let's call it tasks.md"], expect: all(exists('tasks.md'), missing('todo.md')) },
+  { id: 'ct-change-name', category: 'continuity', needsModel: true, request: ['create a file called list.txt in {root} containing "milk"', 'change its name to shopping.txt'], expect: all(exists('shopping.txt'), missing('list.txt')) },
   { id: 'ct-file-then-read', category: 'continuity', request: ['create a file called plan.txt in {root} containing "step one"', 'what does it say?'], expect: all(exists('plan.txt'), says('reads it back', /step one/i)) },
 
   // ── Nova knowledge (no pack in the sandbox: must not invent product facts) ────────────────────────────────────

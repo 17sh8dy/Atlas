@@ -95,6 +95,7 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
     params: {
       goal: { type: 'string', required: true, description: 'what to accomplish' },
       context: { type: 'string', required: false, description: 'what the previous request did, for a follow-up that refers back to it (set by Atlas)' },
+      toolHint: { type: 'string', required: false, description: 'the tools and names an earlier request touched, used only to choose which tools to offer (set by Atlas)' },
       cautious: { type: 'boolean', required: false, description: 'ask before every action whatever the execution mode (optional: by default each action follows the execution mode)' },
       resume: { type: 'string', required: false, description: 'id of an interrupted task to pick up where it stopped (set by Atlas when the person says "resume")' },
     },
@@ -113,7 +114,8 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
       // Plan First: look first (read-only), then present ONE plan; only the approved plan runs, as a persistent task.
       if (options.runPlan && base.getExecutionMode() === 'planFirst' && typeof args.resume !== 'string') {
         const context = typeof args.context === 'string' ? args.context : undefined;
-        const explored = await runUniversalTask(goal, base, ctx, { explore: true, ...(context ? { context } : {}) });
+        const toolHint = typeof args.toolHint === 'string' ? args.toolHint : undefined;
+        const explored = await runUniversalTask(goal, base, ctx, { explore: true, ...(context ? { context } : {}), ...(toolHint ? { toolHint } : {}) });
         if (explored.stoppedBecause !== 'planned' || !explored.plan) return { ok: explored.ok, message: explored.message, spoken: true, data: explored };
         const looked = [...new Set(explored.steps.filter((st) => st.ok).map((st) => st.skill))].slice(0, 8);
         const task = await options.runPlan(taskPlanFromProposal(goal, explored.plan, looked, (id) => options.skills.get(id)?.label), ctx);
@@ -142,7 +144,7 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
       }
       const run: AgentDeps = recorder ? { ...base, run: recorder.hooks(seed) } : base;
       try {
-        const report = await runUniversalTask(goal, run, ctx, typeof args.context === 'string' && !seed ? { context: args.context } : {});
+        const report = await runUniversalTask(goal, run, ctx, typeof args.context === 'string' && !seed ? { context: args.context, ...(typeof args.toolHint === 'string' ? { toolHint: args.toolHint } : {}) } : {});
         return { ok: report.ok, message: report.message, spoken: true, data: { ...report, ...(recorder ? { runId: recorder.id } : {}) } };
       } catch (err) {
         // A task that threw (a stop signal, a crash) is interrupted, not lost: it stays resumable.

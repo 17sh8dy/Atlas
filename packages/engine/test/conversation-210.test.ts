@@ -83,7 +83,7 @@ describe('task continuity', () => {
             return JSON.stringify({ skill: 'files.create', args: { path: `${root}\\plan.txt`, content: 'step one' } });
           }
           if (/Ran files\.readText/.test(p)) return '{"done":true,"summary":"It says: step one."}';
-          const path = /Most recent thing: the file (\S+plan\.txt)/.exec(p)?.[1] ?? '';
+          const path = /“it” means the file (\S+plan\.txt)/.exec(p)?.[1] ?? '';
           return JSON.stringify({ skill: 'files.readText', args: { path } });
         },
       },
@@ -92,9 +92,10 @@ describe('task continuity', () => {
       expect(r.after['plan.txt']).toBe('step one');
       const agent = prompts.find((p) => /Goal: what does it say/.test(p)) ?? '';
       expect(agent).toMatch(/Goal: what does it say\?/);
-      // 2.10 short-term memory: state, not a replay — what "it" most likely is, and that creating it is already done.
+      // 2.10 short-term memory: state, not a replay — what "it" means (resolved by Atlas, M2), and that creating it is
+      // already done.
       expect(agent).toMatch(/Earlier in this conversation: \(Atlas's own record/);
-      expect(agent).toMatch(/Most recent thing: the file \S+plan\.txt \(Atlas created 1 request ago; it exists\)/);
+      expect(agent).toMatch(/In the user's request, “it” means the file \S+plan\.txt \(Atlas created 1 request ago; it exists\)/);
       expect(agent).toMatch(/Already done, do not repeat it: Atlas created \S+plan\.txt/);
       expect(agent).toMatch(/The previous request was: “create a file called plan\.txt/);
       expect(r.text).toMatch(/It says: step one/);
@@ -148,6 +149,38 @@ describe('a question about something on this PC goes to the agent', () => {
     });
     try {
       expect(r.text).toBe('plain chat reply');
+    } finally {
+      r.sandbox.cleanup();
+    }
+  });
+});
+
+describe('short-term memory: ambiguous "it" (2.10 M2)', () => {
+  test('two files were just made: "what does it say?" asks which one, and the agent is not started on a guess', async () => {
+    const prompts: string[] = [];
+    const r = await runTask({
+      request: ['create two files a.txt and b.txt in {root}', 'what does it say?'],
+      mode: 'doItPlus',
+      model: {
+        kind: 'scripted',
+        replies: (p) => {
+          prompts.push(p);
+          if (!/general task agent/.test(p)) return 'LOOKUP: nothing';
+          if (/Goal: create two files/.test(p)) {
+            const root = /([A-Za-z]:\\\S*?atlas-eval-[A-Za-z0-9]+)/.exec(p)?.[1] ?? '';
+            if (/Ran files\.create.*b\.txt/s.test(p)) return '{"done":true,"summary":"Made both."}';
+            if (/Ran files\.create/.test(p)) return JSON.stringify({ skill: 'files.create', args: { path: `${root}\\b.txt`, content: 'bee' } });
+            return JSON.stringify({ skill: 'files.create', args: { path: `${root}\\a.txt`, content: 'ay' } });
+          }
+          return '{"done":true,"summary":"guessed"}';
+        },
+      },
+    });
+    try {
+      expect(r.after['a.txt']).toBe('ay');
+      expect(r.after['b.txt']).toBe('bee');
+      expect(r.said.join('\n')).toMatch(/\[asked\] Which one do you mean by “it”\?/);
+      expect(prompts.some((p) => /Goal: what does it say/.test(p))).toBe(false);
     } finally {
       r.sandbox.cleanup();
     }
