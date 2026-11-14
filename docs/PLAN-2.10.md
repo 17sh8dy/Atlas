@@ -594,3 +594,9 @@ spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
     between-steps placement; saved + seeded + card text; resumed history; kernel; "continue" phrase. Mutation-checked.
   - Not done: a kernel (Plan First) task interrupted mid-plan resumes through the kernel's own recovery, which does not yet
     show the checkpoint on a card; not seen in the real app; no live run (a two-hour task cannot be timed in the eval).
+- **Do It? autonomous public research: audited, already true; pinned by tests** (`doit-research.test.ts`, 2). Every public
+  research skill (`research.search`, `research.open`, `docs.research`, `docs.read`, `web.search*`) is `risk: 'safe'` and not
+  in the always-ask set, so in Do It? it runs with no card; chat research shows activity rows ("Looking this up online"),
+  which are information, never a prompt; answers carry the source check (agreement / could not check). No research
+  permission card exists in the engine or the app. Downloads/installs (`dependency.install`) and running code
+  (`powershell.run`) are `confirm` and still ask. Caveat: research INSIDE an agent task needs the agent switch (off by default).

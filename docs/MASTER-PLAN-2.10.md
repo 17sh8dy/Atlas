@@ -453,7 +453,7 @@ Items in this plan that are **new or not yet reflected in the code** (to be conf
 1. **Short-term memory** (section 4.1): design first.
 2. **Two-hour continuation checkpoints in every mode** (section 5): not found in the code or `PLAN-2.10.md`. Needs a
    definition (what is checked at two hours, what the person is asked, what "continue" carries) before any implementation.
-3. **Do It? "autonomous public research"** (section 5): the table is as Brandon wrote it; how that differs from today's
+3. **Do It? "autonomous public research"** (section 5) — audited 2026-11-13: already true, pinned by tests (see PLAN-2.10.md). Originally: the table is as Brandon wrote it; how that differs from today's
    Do It? behaviour (a card before the agent acts, research via `research`/`LOOKUP`) has not been audited.
 4. **Jarvis voice** (section 11): not integrated; evaluate against Piper and Kokoro through the `SpeechEngine` trait. Voice
    cloning of a real person stays out of scope (`DESIGN-2.10-speech-engines.md`); a fixed preset voice that is recovered
