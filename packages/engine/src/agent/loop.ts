@@ -81,6 +81,8 @@ import type { ModelToolCall } from '@atlas/core';
 import { UNTRUSTED_RULE, fenceUntrusted, scanInjection, taintFrom, taintedBy } from '../web/untrusted';
 import { TaskState, renderSpec, type ProjectSpec } from '../devagent/spec';
 import type { AgentScale } from './scale';
+import type { TaskCheckpoint } from '@atlas/core';
+import { CheckpointClock, checkpointHistory, checkpointMessage, makeCheckpoint } from '../task/checkpoint';
 
 export interface AgentStepLog {
   skill: string;
@@ -151,6 +153,8 @@ export interface AgentRunSeed {
   notes: string[];
   /** A step that was handed to the executor and never answered. */
   inFlight?: { skill: string; args: Record<string, string | number | boolean>; sig: string; safeToRepeat: boolean };
+  /** The latest two-hour checkpoint (`task/checkpoint.ts`): done, still to do and next, for "continue". */
+  checkpoint?: TaskCheckpoint;
 }
 
 /**
@@ -163,6 +167,8 @@ export interface AgentRunHooks {
   inFlight?(a: { skill: string; args: SkillArgs; sig: string; safeToRepeat: boolean } | null): void;
   note?(text: string): void;
   end?(e: { reason: AgentStopReason; ok: boolean }): void;
+  /** A two-hour checkpoint was made: save it with the run (it is what "continue" starts from). */
+  checkpoint?(cp: TaskCheckpoint): void;
 }
 
 export interface AgentDeps {
@@ -202,6 +208,11 @@ export interface AgentDeps {
    * sets it (the app does so only while a developer flag is on), so prompts are never kept by default.
    */
   trace?: (event: { step: number; prompt?: string; reply?: string | null; note?: string }) => void;
+  /**
+   * Two-hour continuation checkpoints (`task/checkpoint.ts`). On by default every two hours of work; `everyMs` and
+   * `now` exist for tests. A checkpoint says where the task is and saves it; it never pauses and never grants anything.
+   */
+  checkpoint?: { everyMs?: number; now?: () => number };
 }
 
 /**
@@ -245,6 +256,8 @@ export interface AgentTaskConfig {
   spec?: ProjectSpec;
   /** Extra context that changes as the task goes (research notes). Already fenced by whoever builds it. */
   dynamicContext?(view?: { steps: readonly AgentStepLog[] }): Record<string, string>;
+  /** The parts of the goal no successful step has covered yet, for a checkpoint's "still to do". */
+  remaining?(steps: readonly AgentStepLog[]): string[];
   /**
    * A one-line hint to add to the history after a step, e.g. "docs.research could look this error up". Pure and
    * deterministic; it is Atlas's own advice, shown outside the untrusted block.
@@ -580,6 +593,8 @@ export async function runAgentTask(
   const queue: ProposedAction[] = [];
   /** The server refused tools once: text for the rest of the task. */
   let nativeRefused = false;
+  /** The person's answers during this task, for a checkpoint's "decided along the way". */
+  const decided: string[] = [];
 
   // ── resuming (Phase 3) ────────────────────────────────────────────────────────────────────────────────
   // What happened before the interruption is put back as HISTORY, labelled old, and as the loop's own books. It is
@@ -610,6 +625,8 @@ export async function runAgentTask(
       if (meta?.ok && WRITES.test(st.skill)) alreadyDone.add(meta.sig);
     });
     for (const note of seed.notes) history.push({ full: `Earlier — ${note}`, compact: `Earlier note: ${truncate(note, 80)}` });
+    // Continuing after a two-hour checkpoint: what it had done, what was left and what it meant to do next.
+    if (seed.checkpoint) history.push({ full: checkpointHistory(seed.checkpoint), compact: '(the last checkpoint: done / still to do / next)' });
     if (seed.inFlight) {
       if (seed.inFlight.safeToRepeat) {
         history.push({ full: `(When it stopped, ${seed.inFlight.skill} was running. It only reads, so running it again is harmless.)`, compact: `(${seed.inFlight.skill} was running)` });
@@ -623,8 +640,35 @@ export async function runAgentTask(
     }
   }
 
+  // ── two-hour continuation checkpoints (task/checkpoint.ts) ─────────────────────────────────────────────
+  // Between steps only. A summary and a save; the task carries on. Never a pause, never permission.
+  const clock = new CheckpointClock(deps.checkpoint?.now, deps.checkpoint?.everyMs);
+  const stepText = (st: AgentStepLog) => {
+    const target = Object.values(st.args ?? {}).find((v) => typeof v === 'string' && v.trim()) as string | undefined;
+    return `${deps.skills.get(st.skill)?.label ?? st.skill}${target ? ` ${truncate(target, 100)}` : ''}`;
+  };
+  const checkpointNow = () => {
+    const unfinished = config.remaining?.(steps) ?? [];
+    const last = steps[steps.length - 1];
+    const cp = makeCheckpoint({
+      at: clock.at(),
+      elapsedMs: clock.elapsed(),
+      done: steps.filter((st) => st.ok && WRITES.test(st.skill)).map(stepText),
+      current: last ? `working on this, and the last step was “${stepText(last)}” (${last.ok ? 'it worked' : 'it failed'})` : undefined,
+      unfinished,
+      decisions: decided,
+      discoveries: steps.filter((st) => st.ok && !WRITES.test(st.skill) && st.summary.trim()).slice(-5).map((st) => `${stepText(st)}: ${truncate(st.summary.replace(/\s+/g, ' '), 100)}`),
+      blockers: [...steps.filter((st) => !st.ok).slice(-3).map((st) => `${stepText(st)} failed: ${truncate(st.summary.replace(/\s+/g, ' '), 100)}`), ...refused.slice(-2).map((r) => `refused ${r}`)],
+      next: unfinished[0],
+    });
+    ctx.say(checkpointMessage(goal, cp));
+    deps.run?.checkpoint?.(cp);
+    clock.mark();
+  };
+
   for (let i = 0; i < config.maxIterations; i++) {
     if (signal?.aborted) return halted();
+    if (clock.due()) checkpointNow();
     let action: ProposedAction;
     const queued = queue.shift();
     if (queued) {
@@ -829,6 +873,7 @@ export async function runAgentTask(
       if (!said.trim()) return finish(steps.some((s) => s.ok), `I stopped here: I needed an answer to “${question}”.`, 'needs-input');
       history.push({ full: `You asked the user: “${question}”. They answered: “${said.slice(0, 300)}”. Carry on with that.`, compact: `(asked the user; answer: ${said.slice(0, 60)})` });
       deps.run?.note?.(`Asked “${question.slice(0, 120)}” — the user answered “${said.slice(0, 120)}”.`);
+      decided.push(`asked “${question.slice(0, 100)}”; you answered “${said.slice(0, 100)}”`);
       continue;
     }
     if (skillId === PLAN_VERB && config.proposePlan && planTries < MAX_PLAN_TRIES) {

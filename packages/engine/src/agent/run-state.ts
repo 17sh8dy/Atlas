@@ -20,7 +20,7 @@
  * again on Atlas's own initiative; the model is told to read the machine to find out first.
  */
 
-import type { ExecutionMode, SkillArgs, Storage } from '@atlas/core';
+import type { ExecutionMode, SkillArgs, Storage, TaskCheckpoint } from '@atlas/core';
 import { redactSecrets } from '@atlas/core';
 import type { AgentRunSeed, AgentStepLog, AgentStopReason } from './loop';
 
@@ -63,6 +63,8 @@ export interface AgentRunRecord {
   notes: string[];
   /** A step handed to the executor and not yet answered when the task stopped. */
   inFlight?: { skill: string; args: StoredStep['args']; sig: string; safeToRepeat: boolean };
+  /** Two-hour checkpoints (task/checkpoint.ts), newest last; the latest is what "continue" starts from. Scrubbed text. */
+  checkpoints?: TaskCheckpoint[];
 }
 
 // ── scrubbing ────────────────────────────────────────────────────────────────
@@ -165,6 +167,7 @@ export function seedFrom(record: AgentRunRecord): AgentRunSeed {
     changed: [...record.changed],
     notes: [...record.notes],
     ...(record.inFlight ? { inFlight: { ...record.inFlight } } : {}),
+    ...(record.checkpoints?.length ? { checkpoint: record.checkpoints[record.checkpoints.length - 1] } : {}),
   };
 }
 
@@ -172,7 +175,12 @@ export function seedFrom(record: AgentRunRecord): AgentRunSeed {
 export function describeRun(record: AgentRunRecord): string {
   const ok = record.steps.filter((s) => s.ok).length;
   const where = record.status === 'finished' ? 'finished' : record.inFlight && !record.inFlight.safeToRepeat ? `stopped while running ${record.inFlight.skill}` : 'interrupted';
-  return `“${record.goal.slice(0, 100)}” — ${where} after ${ok} step${ok === 1 ? '' : 's'} that worked${record.steps.length > ok ? ` (${record.steps.length - ok} failed)` : ''}`;
+  const line = `“${record.goal.slice(0, 100)}” — ${where} after ${ok} step${ok === 1 ? '' : 's'} that worked${record.steps.length > ok ? ` (${record.steps.length - ok} failed)` : ''}`;
+  // The last two-hour checkpoint, so the card says what continuing starts from.
+  const cp = record.checkpoints?.[record.checkpoints.length - 1];
+  if (!cp) return line;
+  const left = cp.unfinished.length ? `; still to do then: ${cp.unfinished.slice(0, 3).join('; ')}` : '';
+  return `${line}. Last checkpoint: ${cp.done.length} thing${cp.done.length === 1 ? '' : 's'} done${left}${cp.next ? `; next: ${cp.next}` : ''}`;
 }
 
 /**
@@ -241,6 +249,11 @@ export class AgentRunRecorder {
       note: (text: string) => {
         this.record.notes.push(scrubText(text, 300));
         if (this.record.notes.length > MAX_NOTES) this.record.notes.splice(0, this.record.notes.length - MAX_NOTES);
+        this.persist();
+      },
+      checkpoint: (cp: TaskCheckpoint) => {
+        // Already scrubbed by makeCheckpoint. Only a few are kept: the latest is what continuing needs.
+        this.record.checkpoints = [...(this.record.checkpoints ?? []), cp].slice(-3);
         this.persist();
       },
       end: (e: { reason: AgentStopReason; ok: boolean }) => {

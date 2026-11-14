@@ -172,3 +172,12 @@ rendering are pure code.
    new skill ids are approved with it.
 4. A remembered referent does not by itself ground a delete: **keep the default**.
 5. M0 sandbox fixes first: **approved**.
+
+## 11. Known gaps after M0-M5 (2026-11-13)
+
+- "Call it X" renames: `ct-call-it` 0/3 and `h-followup-rename` (held-out) 0/3 live. The rename tool now reaches the shelf
+  (`PHRASE_HINTS`), but qwen3.5:9b still chooses `code.write` ("Overwrite a file"), and `ct-call-it` hits an Ollama
+  `http 500` in its first turn every run. Tool descriptions that say what a tool is NOT for raise it in keyword retrieval
+  (tried and reverted). Candidates: refuse `code.write` on a missing file with an error naming `files.rename`; find the 500.
+- The "Keeping in mind" panel and the brain button have not been seen in the real Tauri app.
+- `WorkingMemory` is cleared with the store but not merged into it (deliberate; see PLAN-2.10.md).

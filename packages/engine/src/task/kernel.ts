@@ -57,6 +57,7 @@ import type { SkillRegistry } from '../skills/registry';
 import { fingerprintSteps } from '../watch/conditions';
 import { checkGraph, dependentsOf, nextReady, orderedSteps } from './graph';
 import type { TaskStore } from './store';
+import { CheckpointClock, checkpointMessage, makeCheckpoint, withCheckpoint } from './checkpoint';
 
 export interface TaskHost {
   /** `Engine.run`: the validated executor. The only way a step does anything. */
@@ -79,6 +80,8 @@ export interface TaskKernelOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   newId?: () => string;
+  /** Two-hour continuation checkpoints (task/checkpoint.ts). Default two hours; 0 turns them off (tests only). */
+  checkpointEveryMs?: number;
 }
 
 /** The plan was refused before anything ran. Nothing was started and nothing was written. */
@@ -104,6 +107,7 @@ export class TaskKernel {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly newId: () => string;
+  private readonly checkpointEveryMs: number | undefined;
   private readonly listeners = new Set<Listener>();
   private readonly cancelRequested = new Set<string>();
   private active: string | null = null;
@@ -116,6 +120,7 @@ export class TaskKernel {
     this.skills = options.skills;
     this.now = options.now ?? (() => Date.now());
     this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.checkpointEveryMs = options.checkpointEveryMs;
     this.newId = options.newId ?? (() => `t-${this.now().toString(36)}-${(++this.counter).toString(36)}`);
   }
 
@@ -267,9 +272,15 @@ export class TaskKernel {
     this.cancelRequested.delete(task.id);
     task.status = 'running';
     await this.save(task);
+    // Two-hour checkpoints: between steps, a summary and a save. The plan carries on; nothing new is approved.
+    const clock = new CheckpointClock(this.now, this.checkpointEveryMs);
 
     try {
       for (;;) {
+        if (clock.due()) {
+          await this.checkpoint(task, io, clock.elapsed());
+          clock.mark();
+        }
         if (this.cancelRequested.has(task.id)) {
           this.endUnreached(task, 'you cancelled it');
           task.status = 'cancelled';
@@ -316,6 +327,31 @@ export class TaskKernel {
       this.active = null;
       this.cancelRequested.delete(task.id);
     }
+  }
+
+  /**
+   * A two-hour checkpoint for a running plan: what is done, what is left (the plan's own pending steps, in order), what
+   * failed or is blocked, and the next step. Said to the person and saved on the task. It approves nothing: the plan's
+   * steps were approved on its card, and no step outside it can run.
+   */
+  private async checkpoint(task: Task, io: EngineIO, elapsedMs: number): Promise<void> {
+    const ordered = orderedSteps(task.steps);
+    const pending = ordered.filter((s) => s.status === 'pending' || s.status === 'running');
+    const cp = makeCheckpoint({
+      at: this.now(),
+      elapsedMs,
+      done: ordered.filter((s) => s.status === 'done').map((s) => s.label),
+      current: pending[0] ? `about to run “${pending[0].label}”` : undefined,
+      unfinished: pending.map((s) => s.label),
+      discoveries: ordered.filter((s) => s.status === 'done' && s.message).slice(-3).map((s) => `${s.label}: ${s.message}`),
+      blockers: ordered
+        .filter((s) => s.status === 'failed' || s.status === 'blocked' || s.status === 'uncertain')
+        .map((s) => `${s.label}: ${s.status}${s.reason ? ` (${s.reason})` : s.error ? ` (${s.error})` : ''}`),
+      next: pending[0]?.label,
+    });
+    io.say(checkpointMessage(task.goal, cp));
+    task.checkpoints = withCheckpoint(task.checkpoints, cp);
+    await this.save(task);
   }
 
   private async runStep(task: Task, step: TaskStep, io: EngineIO, approved: Set<string>): Promise<StepResult> {

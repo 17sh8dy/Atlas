@@ -194,6 +194,8 @@ export const LOOKUP_ASK =
 /** A command that names nothing but a pronoun: "clean it up", "fix that", "delete those". */
 const BARE_REFERENCE = /^\s*(?:please\s+)?(?:[a-z]+)\s+(?:it|this|that|them|those|these)(?:\s+(?:up|out|off|away|now|again|please|for me))*\s*[.!]*$/i;
 const LOOKUP_REPLY = /^\s*LOOKUP:\s*(.+)/i;
+/** "Continue" on its own: picks up an interrupted task only when one exists (see `askWith`). */
+export const BARE_CONTINUE = /^\s*(?:ok(?:ay)?,?\s+|yes,?\s+)?(?:please\s+)?(?:continue|keep\s+going|carry\s+on|go\s+on|resume)(?:\s+please)?\s*[.!?]*\s*$/i;
 /** Why an agent task stopped, in words, for short-term memory's "not done yet". */
 const STOP_WORDS: Record<string, string> = {
   budget: 'it ran out of steps',
@@ -621,6 +623,9 @@ export class Engine {
     // 0z. (2.10 Phase 3) "resume my task": pick an interrupted agent task up where it stopped. Only when a run store
     //     is configured; otherwise this phrase is left to the rules as before.
     if (this.agentRuns && RESUME_TASK.test(raw)) return this.resumeAgentTask(io, ctx, signal);
+    // A bare "continue" / "keep going" (e.g. after a two-hour checkpoint, once the task was interrupted) means that task,
+    // but only when there IS one to pick up; otherwise it is left to everything below, as before. The card still asks.
+    if (this.agentRuns && BARE_CONTINUE.test(raw) && (await this.agentRuns.resumable().catch(() => null))) return this.resumeAgentTask(io, ctx, signal);
 
     // 0y. (2.10 M5) What Atlas is keeping in mind about THIS conversation, and letting go of it. Answered here because
     //     only the engine holds it; long-term memory ("what do you remember", "forget that my …") keeps its own rules.

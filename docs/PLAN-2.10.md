@@ -580,3 +580,17 @@ spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
   `code.write` was tried and reverted: with keyword retrieval, mentioning names/rename in it pushed rename OFF the shelf.
   Next candidates: argument validation (refuse `code.write` to a path that does not exist, naming `files.rename` when a file
   with the old name was just created), and finding the cause of the Ollama 500.
+- **Two-hour continuation checkpoints built** (MASTER-PLAN section 18; uncommitted). `task/checkpoint.ts`: an injectable
+  clock (2 h), a scrubbed `TaskCheckpoint` (done, current, still to do, decided, found out, blockers/needs-permission,
+  next) and the message ("I've been working on … for 2 hours … I've saved the progress and can continue from this exact
+  point. I'm carrying on now"). Made BETWEEN steps only; never a pause, never a card, never permission.
+  - Agent loop (Do It?, Do It +, Confirm Actions, and Plan First's look-first phase): says it, saves it with the run record
+    (`run-state`, last 3 kept), carries on. "Still to do" is the universal loop's own `assess().unmet`.
+  - Task kernel (an approved Plan First plan): same, from the plan's own pending steps; saved on the task (`Task.checkpoints`).
+  - Continue: a resumed agent task gets the latest checkpoint as history (done = do not repeat; still to do; next); the
+    resume card mentions it; a bare "continue" / "keep going" resumes only when an interrupted task exists (the card still
+    asks; the mode selected now judges every step; Allowed Folders pre-approval is re-checked per step as always).
+  - Tests: `checkpoint.test.ts` (12): clock, wording, scrubbing; three modes carry on with identical cards to checkpoints-off;
+    between-steps placement; saved + seeded + card text; resumed history; kernel; "continue" phrase. Mutation-checked.
+  - Not done: a kernel (Plan First) task interrupted mid-plan resumes through the kernel's own recovery, which does not yet
+    show the checkpoint on a card; not seen in the real app; no live run (a two-hour task cannot be timed in the eval).

@@ -502,6 +502,7 @@ It must not blindly repeat completed work. **A checkpoint is never permission** 
 *Engineering note (not Brandon's text):* this lines up with Phase 3 run state (`agent/run-state.ts`), whose resume already
 carries no permission, holds back steps that worked, and judges every step by the mode selected at that moment. The new
 work is the timer, the summary message, and recording decisions/discoveries beyond the current notes list.
+**Built 2026-11-13** (`engine/src/task/checkpoint.ts`, agent loop, task kernel, run state; see PLAN-2.10.md).
 
 **Do It? autonomous public research (section 5).** Atlas may research public information on its own: Tavily, Wikipedia and
 other approved research tools, public documentation and websites, combining several sources, showing the research

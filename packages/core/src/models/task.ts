@@ -135,7 +135,28 @@ export interface TaskStep extends TaskStepSpec {
   reason?: string;
 }
 
+/**
+ * A two-hour continuation checkpoint (2.10, MASTER-PLAN section 18): a progress summary and saved state, never a pause
+ * and never permission. Short, scrubbed text only.
+ */
+export interface TaskCheckpoint {
+  at: number;
+  /** How long the task had been working when this was made. */
+  elapsedMs: number;
+  done: string[];
+  /** What it was in the middle of. */
+  current?: string;
+  unfinished: string[];
+  decisions: string[];
+  discoveries: string[];
+  /** Blockers, and anything that needs the person's permission. */
+  blockers: string[];
+  next?: string;
+}
+
 export interface Task {
+  /** Two-hour checkpoints made while it ran, newest last (a few kept). */
+  checkpoints?: TaskCheckpoint[];
   id: string;
   goal: string;
   source: TaskPlan['source'];
