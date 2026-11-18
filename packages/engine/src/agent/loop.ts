@@ -602,6 +602,8 @@ export async function runAgentTask(
    */
   const lookedAt = new Map<string, string>();
   let repeatedLooks = 0;
+  /** The model's most recent "done" summary that Atlas challenged (it is what the model found, even if unproven). */
+  let lastClaim: string | undefined;
   /** Further read-only calls from the same reply, run one per iteration without asking the model again. */
   const queue: ProposedAction[] = [];
   /** The server refused tools once: text for the rest of the task. */
@@ -742,7 +744,9 @@ export async function runAgentTask(
           nativeRefused = true;
           deps.trace?.({ step: i, note: `native tools refused (${asked.error}); using text` });
           asked = await untilHalted(askAgent(deps.intelligence, prompt, signal, deps.scale?.contextTokens, undefined), signal);
-        } else if (tools && asked.error && MALFORMED_CALL.test(asked.error) && !asked.calls.length) {
+        } else if (tools && !asked.calls.length && ((asked.error && MALFORMED_CALL.test(asked.error)) || (!asked.error && asked.text !== null && !asked.text.trim()))) {
+          // (Also: an EMPTY reply with tools offered. The model answered (Ollama counted the tokens) but nothing
+          // readable came back, most likely a garbled call the server dropped silently; it is not a lost connection.)
           // The server could not read the model's own tool call (Ollama: "expected element type <function> but have
           // <parameter>"). Tools work; this one reply was garbled. Ask this step again the plain way; the next step
           // offers tools as usual.
@@ -816,6 +820,7 @@ export async function runAgentTask(
       const challenge = config.challengeDone?.({ goal, steps, summary });
       if (challenge && challenges < 3) {
         challenges += 1;
+        lastClaim = summary;
         history.push({ full: `(Atlas checked your "done" against what actually ran: ${challenge})`, compact: '(done challenged: parts not covered)' });
         continue;
       }
@@ -1015,7 +1020,10 @@ export async function runAgentTask(
     if (!config.proposePlan && lookedAt.has(signature)) {
       repeatedLooks += 1;
       if (repeatedLooks >= 3) {
-        return finish(true, "I already have what that shows (above), so I'm stopping here rather than look at the same thing again.", 'done');
+        // The model's own last "done" (challenged, then re-reading) is what it found: keep it, or the finding is lost
+        // and a follow-up ("fix that") has nothing to go on (ct-inspect-then-fix, 2026-11-17). Atlas's report still
+        // states what is and is not covered.
+        return finish(true, lastClaim ?? "I already have what that shows (above), so I'm stopping here rather than look at the same thing again.", 'done');
       }
       history.push({
         full: `(You already ran ${skillId} with exactly those arguments and nothing has changed since, so it was not run again. It showed: ${truncate(lookedAt.get(signature)!, 300)}\nUse that: if it answers the request, reply {"done":true,"summary":...} now; otherwise look at something ELSE.)`,

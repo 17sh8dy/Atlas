@@ -179,6 +179,14 @@ describe('the same read, again, with nothing changed (real-app check 2026-11-17)
     expect(r.seen.length).toBe(4);
   });
 
+  test('ending that way keeps what the model found (its challenged "done"), so a follow-up has it', async () => {
+    const found = { calls: [call(DONE_TOOL, { summary: 'add() returns a - b instead of a + b' })] };
+    const r = rig([read, found, read, read, read, read, read, read]);
+    const report = await r.run('inspect the code in D:\\Work\\plan.txt and tell me if anything looks wrong, then fix the bug and run the tests');
+    expect(report.stoppedBecause).toBe('done');
+    expect(report.message).toMatch(/add\(\) returns a - b/);
+  });
+
   test('after a change, the same read runs again (it may show something new)', async () => {
     const r = rig([read, { calls: [call('files__createFolder', { path: 'D:\\Work\\x' })] }, read, { calls: [DONE] }]);
     await r.run(GOAL);
@@ -201,6 +209,14 @@ describe('a tool call the server could not read (Ollama 500, 2026-11-17)', () =>
     const r = rig([{ error: 'XML syntax error on line 4: unexpected end element </parameter>' }, '{"skill":"files.list","args":{"path":"D:\\\\Work"}}', { calls: [DONE] }]);
     await r.run(GOAL);
     expect(r.ran).toEqual(['files.list:D:\\Work']);
+  });
+
+  test('an empty reply with tools offered is asked again as text too (a call the server dropped silently)', async () => {
+    const r = rig(['', '{"skill":"files.list","args":{"path":"D:\\\\Work"}}', { calls: [DONE] }]);
+    const report = await r.run(GOAL);
+    expect(r.ran).toEqual(['files.list:D:\\Work']);
+    expect(r.seen.slice(0, 2).map((s) => s.tools !== undefined)).toEqual([true, false]);
+    expect(report.stoppedBecause).not.toBe('no-provider');
   });
 
   test('any other server error still ends the task as before (no retry loop)', async () => {
