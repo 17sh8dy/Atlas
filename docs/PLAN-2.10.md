@@ -1,6 +1,6 @@
 # Atlas 2.10 — "Atlas figures it out" — Plan
 
-Status: **approved direction, in progress; checkpointed locally 2026-10-28.** The universal agent stays off by default
+Status: **approved direction, in progress; checkpointed locally 2026-10-28.** The universal agent is ON by default since 2026-11-17 (Brandon's sign-off; it was off by default until then)
 (see "Checkpoint"). Written 2026-10-28 from Brandon's 2.10 brief and his answers the same day.
 Baseline: 2.0.5 (main 5fa6186), every JS suite green. Branch `atlas-2.10` (local, unpushed).
 **No push / tag / release / publish without Brandon's word.** No paid API calls without his approval.
@@ -533,7 +533,7 @@ spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
 7. ⬜ Real Tauri app run of Plan First, resume, the Resume row, the Plan First card layout and the new "Keeping in mind"
    panel (none seen in the app yet).
 8. ⬜ Shared Rust host S0 (approved in the master plan; still no code; S1 needs approval).
-9. ⬜ Agent on by default: not until stronger evaluation + Brandon's sign-off. Version bump / `pnpm release --dry-run`: only on his go.
+9. ✅ Agent on by default: signed off by Brandon 2026-11-17 (no saved value = on; an explicit off stays off). Version bump / `pnpm release --dry-run`: only on his go.
 10. ✅ Commit: local commits `dd76b3f`, `b2e3d51`, `54e6a1a`, `7323996` (each allowed by Brandon). Nothing pushed.
 
 ## Progress, 2026-11-13 (local only; local commits `dd76b3f`, `b2e3d51`, `54e6a1a`, `7323996` with Brandon's OK; nothing pushed, tagged or released)
@@ -786,3 +786,11 @@ Screenshots/results: session scratchpad `app-check/` (not committed).
 
 Also: `pc_health::a_real_microsoft_program_verifies_as_signed…` failed once in the full `cargo test` while a release
 build was running, and passes alone (0.78 s): flaky under load, unrelated to today's changes.
+
+### Agent on by default (Brandon's sign-off, 2026-11-17)
+`readUniversalAgent` now reads ON unless the saved value is exactly `'false'` (written when someone switches it off), so
+new installs and upgrades get the agent, and a person who chose off stays off. The agent's permissions are unchanged:
+every step follows the selected execution mode, Allowed Folders and the always-ask set. Settings copy says "On by
+default"; the "Experimental" badge and the one-time warning (shown when switching it back on) stay, reworded (it no longer
+claims "disabled by default"). The app reads the switch at start-up and treats an unreadable store as off. Tests:
+`universal-switch.test.ts` rewritten (4). Not pushed.

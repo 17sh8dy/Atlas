@@ -574,8 +574,9 @@ export function useAtlas(
       window.removeEventListener(ROUTING_CHANGED, load);
     };
   }, [storage]);
-  // The Universal Agent switch (Settings → Intelligence). OFF until the person turns it on, including for
-  // everyone upgrading: no saved value reads as off. Read when a request arrives, via the ref.
+  // The Universal Agent switch (Settings → Intelligence). 2.10: ON unless the person switched it off (no saved
+  // value reads as on). Read when a request arrives, via the ref. It starts false only until storage has been read
+  // (a moment at start-up), and stays false if storage cannot be read at all: an unknown state does not start agents.
   const universalAgentRef = useRef(false);
   useEffect(() => {
     let alive = true;

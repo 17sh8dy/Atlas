@@ -1,8 +1,8 @@
 /**
- * Universal Agent — an experimental, opt-in way for Atlas to work a multi-step goal out one step at a time.
+ * Universal Agent — an experimental way for Atlas to work a multi-step goal out one step at a time.
  *
- * OFF by default, for new installs and for everyone upgrading: nothing is offered and "figure out how to…" is
- * declined until this is switched on. Turning it on changes what Atlas may ASK A MODEL to do for you; it never
+ * 2.10: ON by default (Brandon, 2026-11-17); a person who switched it off stays off. Switched off, nothing is
+ * offered and "figure out how to…" is declined. Being on changes what Atlas may ASK A MODEL to do for you; it never
  * widens what Atlas is allowed to do. Every action still goes through the same permissions, Allowed Folders,
  * previews and confirmations, and an agent Atlas offered itself asks before every single action whatever the
  * execution mode.
@@ -15,7 +15,7 @@ import { readUniversalAgent, writeUniversalAgent, readUniversalAgentWarned, writ
 import { ROUTING_CHANGED } from '../../../atlas/routingEvents';
 
 export function UniversalAgent({ storage }: { storage: Storage }) {
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(true);
   const [warning, setWarning] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -58,7 +58,7 @@ export function UniversalAgent({ storage }: { storage: Storage }) {
             When a request has several parts and Atlas has no ready-made way to do it, it can offer to try one step
             at a time, choosing from what it can do. You always see a card first, and when Atlas starts it, every
             action asks you before it runs. Saying &ldquo;figure out how to&hellip;&rdquo; also needs this on. A
-            small local model can plan poorly, so the final report lists what actually ran. Off by default; it
+            small local model can plan poorly, so the final report lists what actually ran. On by default; it
             never changes what Atlas is allowed to do.
           </p>
         </div>
@@ -74,8 +74,8 @@ export function UniversalAgent({ storage }: { storage: Storage }) {
             <span aria-hidden="true">⚠️ </span>Experimental Feature
           </p>
           <p className="text-foreground-subtle mt-2 text-sm leading-relaxed">
-            The Automatic Agent is disabled by default because it&rsquo;s still in early development. It may perform
-            unintended actions or tasks you didn&rsquo;t request. Use with caution.
+            The Universal Agent is still in early development. It may perform unintended actions or tasks you
+            didn&rsquo;t request. Every action still follows your execution mode and Allowed Folders. Use with caution.
           </p>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setWarning(false)}>
