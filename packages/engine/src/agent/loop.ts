@@ -595,6 +595,13 @@ export async function runAgentTask(
   let planTries = 0;
   /** Exploration only: signatures of looks that already worked. */
   const exploreSeen = new Set<string>();
+  /**
+   * Every task (2.10, real-app check 2026-11-17): read-only looks that worked since the last change, by signature, with
+   * what they showed. "what does it say?" read plan.txt, got "step one", and read it again every step until the budget
+   * ran out. Nothing has changed, so the same look can only show the same thing.
+   */
+  const lookedAt = new Map<string, string>();
+  let repeatedLooks = 0;
   /** Further read-only calls from the same reply, run one per iteration without asking the model again. */
   const queue: ProposedAction[] = [];
   /** The server refused tools once: text for the rest of the task. */
@@ -1005,6 +1012,17 @@ export async function runAgentTask(
       });
       continue;
     }
+    if (!config.proposePlan && lookedAt.has(signature)) {
+      repeatedLooks += 1;
+      if (repeatedLooks >= 3) {
+        return finish(true, "I already have what that shows (above), so I'm stopping here rather than look at the same thing again.", 'done');
+      }
+      history.push({
+        full: `(You already ran ${skillId} with exactly those arguments and nothing has changed since, so it was not run again. It showed: ${truncate(lookedAt.get(signature)!, 300)}\nUse that: if it answers the request, reply {"done":true,"summary":...} now; otherwise look at something ELSE.)`,
+        compact: `(${skillId}: already looked at)`,
+      });
+      continue;
+    }
     if (failed.has(signature)) {
       return finish(
         steps.some((s) => s.ok),
@@ -1068,6 +1086,10 @@ export async function runAgentTask(
     const logged: AgentStepLog = { skill: skillId, args: check.args, ok, summary, ...(stepOutcome?.verified ? { verified: stepOutcome.verified, evidence: stepOutcome.evidence } : {}) };
     steps.push(logged);
     if (config.proposePlan && ok) exploreSeen.add(signature);
+    // Only looks whose answer changes when Atlas changes something (files, code, git). A window list or a screen read is
+    // polled on purpose: it changes by itself.
+    if (ok && /^(?:files|code|git)\./.test(skillId) && isBatchable(deps.skills.get(skillId), check.args)) lookedAt.set(signature, resultText);
+    else lookedAt.clear(); // a change (or a failure) may make the same look show something new
     deps.run?.step?.(logged, { sig: sigHash, safeToRepeat, ...(ok && WRITES.test(skillId) ? { changed: describeChange(skillId, check.args) } : {}) });
 
     // What changed, and what vouches for it — from the executor's result, not from the model's description.

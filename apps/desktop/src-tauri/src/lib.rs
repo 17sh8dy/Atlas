@@ -97,6 +97,7 @@ mod kokoro;
 #[cfg(windows)]
 mod speech;
 mod speech_engine;
+mod windows_voice;
 #[cfg(test)]
 mod authz_inventory;
 mod storage;

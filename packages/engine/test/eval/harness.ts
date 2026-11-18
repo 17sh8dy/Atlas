@@ -45,6 +45,8 @@ export interface RunRecord {
   sandbox: Sandbox;
   before: Record<string, string>;
   after: Record<string, string>;
+  /** Index into `said` where each request's output starts. */
+  turnStarts: number[];
   /** Everything Atlas said, joined: what most answer checks read. */
   text: string;
 }
@@ -237,13 +239,15 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
   const before = sandbox.files();
   const started = Date.now();
   let outcome: RunRecord['outcome'] = { ok: false, mode: 'error', error: 'not run' };
+  const turnStarts: number[] = [];
   try {
     for (const r of Array.isArray(opts.request) ? opts.request : [opts.request]) {
+      turnStarts.push(said.length);
       outcome = await engine.ask(r.replaceAll('{root}', sandbox.root), io as never);
     }
   } catch (err) {
     outcome = { ok: false, mode: 'error', error: String(err) };
   }
   const ms = Date.now() - started;
-  return { outcome, said, cards, steps, modelCalls, modelErrors, ms, sandbox, before, after: sandbox.files(), text: said.join('\n') };
+  return { outcome, said, cards, steps, modelCalls, modelErrors, ms, sandbox, before, after: sandbox.files(), text: said.join('\n'), turnStarts };
 }

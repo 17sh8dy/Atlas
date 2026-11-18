@@ -444,7 +444,11 @@ export class ShortTermMemory {
     const others = earlier.filter((o) => o !== latest && !meant.includes(o) && !done.includes(o) && o.ok).slice(0, 6);
     if (others.length) lines.push(`- Also involved: ${others.map(describe).join('; ')}.`);
     if (this.decisions.length) lines.push(`- The user decided: ${this.decisions.slice(0, 4).join('; ')}. (A decision is not permission for anything new.)`);
-    if (this.open.length) lines.push(`- Not done yet: ${this.open.join('; ')}.`);
+    // For reference, never a to-do: in the real app (2026-11-17) "what does it say?" about a new file went on to retry
+    // an earlier, unrelated unfinished task listed here. Only an explicit "continue" resumes one (see BARE_CONTINUE).
+    if (this.open.length) {
+      lines.push(`- Not done yet (for reference only: do not work on these unless the user's request asks to continue one): ${this.open.join('; ')}.`);
+    }
     const previous = [...this.turns].reverse().find((t) => t.role === 'user' && t.request < now);
     if (previous) lines.push(`- The previous request was: “${previous.text}”.`);
 

@@ -147,8 +147,8 @@ pub trait SpeechEngine: Send + Sync {
 
 /// Every engine, in the order a picker should list them (the better answer first). The fallback (un-prefixed) engine
 /// is last. Adding an engine is adding it here and implementing the trait.
-pub fn engines() -> [&'static dyn SpeechEngine; 2] {
-    [&crate::kokoro::KokoroEngine, &crate::speech::PiperEngine]
+pub fn engines() -> [&'static dyn SpeechEngine; 3] {
+    [&crate::kokoro::KokoroEngine, &crate::windows_voice::WindowsVoiceEngine, &crate::speech::PiperEngine]
 }
 
 /// Which engine speaks this voice id, and with which id. Reproduces the original dispatch exactly.
@@ -362,10 +362,13 @@ mod tests {
     #[test]
     fn the_real_registry_lists_the_better_engine_first_and_ends_with_the_fallback() {
         let all = engines();
-        assert_eq!(all.iter().map(|e| e.id()).collect::<Vec<_>>(), ["kokoro", "piper"]);
+        assert_eq!(all.iter().map(|e| e.id()).collect::<Vec<_>>(), ["kokoro", "windows", "piper"]);
         assert_eq!(all.last().unwrap().voice_prefix(), None);
         assert_eq!(all.iter().filter(|e| e.voice_prefix().is_none()).count(), 1, "exactly one fallback engine");
         // A prefix must never shadow another (they could not both own an id).
         assert_eq!(all[0].voice_prefix(), Some(crate::speech::REFINED_PREFIX));
+        assert_eq!(all[1].voice_prefix(), Some(crate::windows_voice::WINDOWS_PREFIX));
+        let (a, b) = (crate::speech::REFINED_PREFIX, crate::windows_voice::WINDOWS_PREFIX);
+        assert!(!a.starts_with(b) && !b.starts_with(a));
     }
 }

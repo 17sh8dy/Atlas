@@ -460,7 +460,7 @@ Items in this plan that are **new or not yet reflected in the code** (to be conf
    definition (what is checked at two hours, what the person is asked, what "continue" carries) before any implementation.
 3. **Do It? "autonomous public research"** (section 5) — ✅ audited 2026-11-13: already true, pinned by tests (see PLAN-2.10.md). Originally: the table is as Brandon wrote it; how that differs from today's
    Do It? behaviour (a card before the agent acts, research via `research`/`LOOKUP`) has not been audited.
-4. **Jarvis voice** (section 11): ⬜ open (Brandon researching). Not integrated; evaluate against Piper and Kokoro through the `SpeechEngine` trait. Voice
+4. **Jarvis voice** (section 11): ✅ 2026-11-17 identified (Microsoft David via SAPI5/OneCore) and offered as an installed Windows voice, never shipped; see speech doc. Originally: not integrated; evaluate against Piper and Kokoro through the `SpeechEngine` trait. Voice
    cloning of a real person stays out of scope (`DESIGN-2.10-speech-engines.md`); a fixed preset voice that is recovered
    is a different question and needs its source and licence checked first.
 5. **CLI size targets** (section 8.2): estimates only. The CLI/VS Code designs in `DESIGN-2.10-cli-and-vscode.md` and
@@ -522,5 +522,5 @@ executing code and other consequential operations still follow the selected mode
 test compatibility with Atlas's speech architecture. No assumptions about redistribution rights.
 
 **Vulkan SDK and Qwen3-TTS spike.** Authorised. ✅ Executed 2026-11-13 (results in `DESIGN-2.10-speech-engines.md`;
-WAVs not yet listened to, not wired in). Wait for the six-run evaluation to finish, then run the
+WAVs listened to 2026-11-17: 1.7B preferred, see speech doc; not wired in). Wait for the six-run evaluation to finish, then run the
 installation and experiments, so they do not disturb evaluation timings.

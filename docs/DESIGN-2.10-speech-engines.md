@@ -135,6 +135,38 @@ What this says:
 Conclusion: at most an optional "needs a capable GPU" engine, kept resident, after a listening test and after the predictor
 speed is understood. Still not wired in, not advertised.
 
+**Listening test (Brandon, 2026-11-17, all 12 WAVs).** Both sizes are acceptable. **1.7B sounds a little better: more
+natural, less robotic.** The CPU build's output sounds a little different and a little more robotic than the Vulkan build's
+(same models, sentences and speaker, so a numeric difference between the backends, not a different voice). **0.6B sentence 1
+has dead air and a groaning sound on both CPU and Vulkan**, which matches the odd audio length measured for it (5.5-8.3 s for
+a six-word sentence): the 0.6B model can run on past the end of a short sentence. Implication if this engine is ever wired
+in: prefer 1.7B on GPU (it costs little extra there), and trim or cap the audio length for short sentences. Quality is no
+longer the blocker; resident load time and the code-predictor speed (above) still are.
+
 Conclusion (CPU run): Qwen3-TTS is not viable as a CPU default. It stays out of the installer and the site. Worth re-measuring on
 the Vulkan GPU build (needs the SDK installed from an administrator terminal) and with the model kept resident, and Brandon
 should listen to the WAVs before any quality claim. The `SpeechEngine` trait needs no change either way.
+
+## Jarvis voice: identified and offered (2026-11-17)
+
+**What it is (Brandon's forensics, 2026-11-17).** The original JARVIS (`C:\Users\Brandon\Desktop\jarvis.py`) used pyttsx3
+→ SAPI5 with no voice chosen, which on this PC is **Microsoft David** (`TTS_MS_EN-US_DAVID_11.0`, en-US, male, rate 200 =
+SAPI normal, volume 1.0). The SAPI token's engine is the OneCore engine (`MSTTSEngine_OneCore.dll`, CLSID
+`{179F3D56-1B0B-42B2-A962-59B7EF59FE1B}`), assets `C:\Windows\Speech_OneCore\Engines\TTS\en-US\M1033David.*`. A
+Windows-supplied statistical voice, not Piper/Coqui/RVC/clips. Redistribution rights are not established.
+
+**Decision taken: use it in place, never ship it.** New engine `windows_voice.rs` (`WindowsVoiceEngine`, prefix `windows-`,
+listed between Kokoro and the Piper fallback) asks Windows to speak through `Windows.Media.SpeechSynthesis`. No voice file or
+DLL is bundled, copied or redistributed; a PC without the voices lists none; nothing goes over the network; Piper stays the
+default. On this PC it lists David, Zira and Mark. Voice ids e.g. `windows-mstts_v110_enus_davidm`. Atlas's default pace
+(1.06, tuned for Piper) maps to Windows' natural rate, so David speaks at the original JARVIS speed. Picker: a "Windows
+voices" group, last.
+
+**Same voice, measured.** The three spike sentences through the new engine and through SAPI5 "Microsoft David Desktop" (the
+jarvis.py route): 2.63 / 6.03 / 6.54 s vs 2.63 / 6.02 / 6.53 s. Only the sample rate differs (16 kHz OneCore stream vs
+22.05 kHz SAPI file default). Samples: `D:\Dev\Tools\WindowsVoiceSamples\` (`david-*`, `zira-*`, `mark-*`, and the SAPI
+reference `jarvis-sapi-david-*`). Tests: `windows_voice::tests` (ids/labels/rates; lists installed voices and speaks a real
+RIFF/WAVE clip; an uninstalled id is refused, never spoken in another voice), registry test updated.
+
+Open: Brandon to A/B `david-*` against `jarvis-sapi-david-*` by ear; Microsoft's licence terms are only relevant if anyone
+ever proposes bundling the files, which this design never does.

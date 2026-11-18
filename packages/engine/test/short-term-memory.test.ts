@@ -99,7 +99,8 @@ describe('short-term memory: what a model is shown', () => {
     m.recordOpen('run the tests');
     const text = m.render({ forRequest: m.beginRequest('ok') })!;
     expect(text).toMatch(/The user decided: said no to deleting C:\\box\\old\. \(A decision is not permission/);
-    expect(text).toMatch(/Not done yet: run the tests/);
+    // Listed for reference, never as work to pick up (real-app check 2026-11-17).
+    expect(text).toMatch(/Not done yet \(for reference only: do not work on these unless the user's request asks to continue one\): run the tests/);
   });
 
   it('nothing earlier: nothing to show', () => {

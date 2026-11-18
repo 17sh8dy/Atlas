@@ -31,8 +31,11 @@ export interface SpeechVoice {
    * rather than word by word. It is a group rather than a separate setting
    * because a person choosing a voice is choosing how Atlas sounds, and which
    * network produced it is not a question they should have to answer first.
+   *
+   * `windows` (2.10): the voices installed with Windows (David, Zira, Mark on most English PCs), spoken by Windows
+   * itself. Atlas ships none of them; a PC without them lists none. David is the original "JARVIS" voice.
    */
-  group: 'refined' | 'male' | 'female';
+  group: 'refined' | 'male' | 'female' | 'windows';
   /**
    * What the row shows under the label.
    *

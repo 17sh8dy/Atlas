@@ -90,6 +90,8 @@ export function Voice({
     { key: 'refined' as const, title: 'Refined', note: 'Fuller, a moment slower to start.' },
     { key: 'male' as const, title: 'British male', note: '' },
     { key: 'female' as const, title: 'British female', note: '' },
+    // 2.10: the voices that come with Windows. Listed last: the default stays Piper (British, bundled).
+    { key: 'windows' as const, title: 'Windows voices', note: 'Installed with Windows. David is the original JARVIS voice.' },
   ];
 
   /**

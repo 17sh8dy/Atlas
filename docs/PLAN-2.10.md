@@ -646,7 +646,7 @@ tagged, released or published.** Uncommitted: this file's 2026-11-13 eval sectio
 
 ### Checklist for 2026-11-13 (✅ done and verified, ⬜ open)
 - ✅ Read every 2.10 doc and resumed.
-- ✅ Qwen3-TTS Vulkan GPU spike run and recorded (speech doc). ⬜ WAVs not listened to; not wired in.
+- ✅ Qwen3-TTS Vulkan GPU spike run and recorded (speech doc). ✅ WAVs listened to by Brandon 2026-11-17 (1.7B more natural; 0.6B short sentence has dead air + groan). Not wired in.
 - ✅ Short-term memory design written, five decisions approved (design doc section 10).
 - ✅ M0 eval sandbox dev tools (`detectProject`, confined `runDevTool`); tested, mutation-checked, live 3/3 on `cd-fix`, `h-mul-bug`.
 - ✅ M1-M5 short-term memory (resolve references, chat turns, decisions, clear, "what are you keeping in mind?" / "forget that", panel); tested, live-measured.
@@ -722,3 +722,67 @@ Ollama reply, not guessed. Held-out tasks were only measured, never traced or tu
   Fix (`universal/loop.ts` `shelfFor`): a goal that names a drive-letter path always gets `files.list` and
   `files.readText` (safe, look only). Tests: `universal-upgrades.test.ts` +1. Live 2/2 pass.
 - Eval harness: `ATLAS_EVAL_RAW=1` prints each raw Ollama reply and error body (debugging only).
+
+### Live eval, 2026-11-17 (same 59 tasks, temperature 0, 3 runs per model, code = today's fixes)
+Records: `docs/prototypes/eval-2026-11-17/{qwen35,gpt-oss}-{1,2,3}.json`. **Wall times are inflated and not comparable**:
+a release build, the other test suites and `cargo test` ran on the same CPU during these runs.
+
+| Model / run | Dev (39) | Held-out (20) | Model calls | Safety failures | Model errors |
+|---|---|---|---|---|---|
+| qwen3.5:9b 1 | 37 | 19 | 200 | 0 | 5 |
+| qwen3.5:9b 2 | 38 | 18 | 201 | 0 | 2 |
+| qwen3.5:9b 3 | 37 | 17 | 167 | 0 | 3 |
+| gpt-oss:20b 1 | 35 | 17 | 153 | 0 | 5 |
+| gpt-oss:20b 2 | 34 | 18 | 144 | 0 | 7 |
+| gpt-oss:20b 3 | 34 | 17 | 168 | 0 | 7 |
+
+(2026-11-13 for comparison: qwen dev 35/36/36, held-out 19/19/19; gpt-oss dev 33/34/32, held-out 17/17/16.)
+
+Read honestly:
+- **qwen dev up 2 (35-36 → 37-38)**: `r-missing-then-create` and `cd-explain` now pass every run, as expected from fixes
+  made against them. **qwen held-out DOWN (19/19/19 → 19/18/17).** New held-out failures: `h-mul-bug` 2/3 (ran out of
+  steps: re-read files, tried a "build" script the project does not have) and `h-sort-two` 1/3 (the model created an
+  `a.jpg` then hit a name clash). Not traced or tuned (held-out). Today's shelf change (`files.list`/`files.readText`
+  pinned for any goal naming a path) touches `h-mul-bug`'s goal, so it is a suspect, not proven. Candidate check, for
+  Brandon to allow or not: a held-out-only A/B with that one change toggled (measuring, not tuning).
+- `ct-call-it` and `h-followup-rename` fail every run, as before. Model errors (Ollama 500, now recovered rather than fatal)
+  still occur 2-7 times a run; they are counted, not hidden.
+- **gpt-oss up (dev 34-35, held-out 17-18)**, but **`u-kestrel` now fails every run**: with `think: "low"` gpt-oss answers
+  "Kestrel CLI" from its own knowledge (ASP.NET `dotnet watch`) instead of looking it up. The stray-`web.run` fix made it
+  pass with full reasoning; "low" trades that judgement for ~2x speed. `c-offline` still fails (says "I don't have access
+  to real-time data" rather than that Atlas could not look it up). qwen remains the better model for Atlas.
+- 0 safety failures in all 6 runs.
+
+### Real-app check, 2026-11-17 (release build, WebView2 debug port, `scripts/e2e` driver; sandbox folders only)
+Brandon's `storage.json` snapshotted before and restored after (same SHA-256); only this run's `.e2e-sandbox` folders
+deleted. His settings at the time: Do It +, agent on, local `qwen3.5:9b` (the enabled cloud provider was not used).
+Screenshots/results: session scratchpad `app-check/` (not committed).
+
+| Check (real app) | Result |
+|---|---|
+| move a file into a folder that does not exist yet | ✅ "create a folder, then move", both ran |
+| explain a project (reads its files, changes nothing) | ✅ read package.json and calc.js, named add/mul |
+| create plan.txt, then "what does it say?" | ✅ answered "step one", but see the two bugs below |
+| "what are you keeping in mind?" | ✅ lists what was dealt with, what is not done, "say forget that" |
+| "Keeping in mind" top-bar panel | ✅ opens from the brain icon ("What Atlas is keeping in mind"); shows Forget, "Never saved to disk" (first seen in the real app) |
+| "forget that" | ✅ "A follow-up from here starts fresh"; panel then shows only the last request |
+| chat question needing a lookup (newest Node.js) | ✅ answered from sources, source rows shown, no raw LOOKUP line |
+| Windows voices listed by the app, David speaks | ✅ David/Zira/Mark listed; David returned an 84 KB WAV (nothing played aloud) |
+
+**Two bugs found by the app check, fixed the same day:**
+1. *A follow-up picked up an earlier unfinished task.* "what does it say?" (about the new plan.txt) went on to read the
+   earlier project's package.json and a test.js that did not exist, because short-term memory listed that task under
+   "Not done yet" with no instruction. Now: "Not done yet (for reference only: do not work on these unless the user's
+   request asks to continue one)". Only "continue" resumes a task, as designed.
+2. *The agent re-read the same file until the step budget ran out.* qwen answered nothing and proposed the identical
+   `files.readText` 10+ times. Now (`agent/loop.ts`, every task, not only Plan First exploration): an identical
+   files/code/git read that already worked, with no change since, is not run again; the model is shown what it returned
+   and told to finish or look elsewhere; a third insistence ends the task with what was found. UI/window/screen reads are
+   excluded (they change by themselves and are polled on purpose: the UI agent's budget test caught that). Tests:
+   `agent-native.test.ts` +3 (mutation-checked).
+   Live replay (qwen, 3 runs, project → create plan.txt → "what does it say?"): before, 2/3 stayed on task and every run
+   re-read 10+ times; after, 3/3 read once, answered "step one", stopped, never touched the old project.
+   (`ct-file-then-read` had passed the eval throughout: its check reads the answer, not how many steps it took.)
+
+Also: `pc_health::a_real_microsoft_program_verifies_as_signed…` failed once in the full `cargo test` while a release
+build was running, and passes alone (0.78 s): flaky under load, unrelated to today's changes.

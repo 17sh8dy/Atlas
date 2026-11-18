@@ -38,13 +38,13 @@ function rig(turns: Turn[], opts: { mode?: ExecutionMode; tools?: 'yes' | 'no' |
     mk('app.open', 'Open an application or file.', 'safe'),
     mk('printer.resetSpooler', 'Reset the print spooler service.', 'safe'),
   ]);
-  const seen: Array<{ tools?: Array<{ name: string }>; schema?: unknown }> = [];
+  const seen: Array<{ tools?: Array<{ name: string }>; schema?: unknown; prompt: string }> = [];
   let n = 0;
   const provider = {
     id: 't', label: 'T', isConfigured: () => true, isLocal: () => true,
     capabilities: () => ({ ...UNKNOWN_CAPABILITIES, conversation: 'yes', toolCalling: opts.tools ?? 'yes' }),
-    ask(_prompt: string, h: { onDone(t: string): void; onError(r: string): void; onToolCalls?(c: ModelToolCall[]): void }, o?: { tools?: Array<{ name: string }>; responseSchema?: unknown }) {
-      seen.push({ tools: o?.tools, schema: o?.responseSchema });
+    ask(prompt: string, h: { onDone(t: string): void; onError(r: string): void; onToolCalls?(c: ModelToolCall[]): void }, o?: { tools?: Array<{ name: string }>; responseSchema?: unknown }) {
+      seen.push({ tools: o?.tools, schema: o?.responseSchema, prompt });
       const turn = turns[Math.min(n++, turns.length - 1)]!;
       if (typeof turn === 'string') return h.onDone(turn);
       if ('error' in turn) return h.onError(turn.error);
@@ -158,6 +158,31 @@ describe('a server that rejects tools', () => {
     expect(r.ran).toEqual(['files.list:D:\\Work']);
     expect(r.seen[0]!.tools).toBeDefined();
     expect(r.seen.slice(1).every((s) => s.tools === undefined)).toBe(true);
+  });
+});
+
+describe('the same read, again, with nothing changed (real-app check 2026-11-17)', () => {
+  const read = { calls: [call('files__readText', { path: 'D:\\Work\\plan.txt' })] };
+
+  test('is not run again; the model is shown what it already said', async () => {
+    const r = rig([read, read, { calls: [DONE] }]);
+    await r.run(GOAL);
+    expect(r.ran).toEqual(['files.readText:D:\\Work\\plan.txt']);
+    expect(r.seen[2]!.prompt).toMatch(/already ran files\.readText with exactly those arguments[\s\S]*It showed: file text/);
+  });
+
+  test('a model that keeps asking ends the task with what it found, not at the step budget', async () => {
+    const r = rig([read, read, read, read, read, read, read, read]);
+    const report = await r.run(GOAL);
+    expect(r.ran).toEqual(['files.readText:D:\\Work\\plan.txt']);
+    expect(report.stoppedBecause).toBe('done');
+    expect(r.seen.length).toBe(4);
+  });
+
+  test('after a change, the same read runs again (it may show something new)', async () => {
+    const r = rig([read, { calls: [call('files__createFolder', { path: 'D:\\Work\\x' })] }, read, { calls: [DONE] }]);
+    await r.run(GOAL);
+    expect(r.ran).toEqual(['files.readText:D:\\Work\\plan.txt', 'files.createFolder:D:\\Work\\x', 'files.readText:D:\\Work\\plan.txt']);
   });
 });
 
