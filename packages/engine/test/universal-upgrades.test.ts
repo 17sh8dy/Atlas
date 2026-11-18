@@ -45,6 +45,13 @@ describe('shelf', () => {
   test('a coding goal pins only the code tools that exist', () => {
     expect(shelfFor('fix the bug in the parser', deps)).toEqual(['code.edit', 'test.run']);
   });
+  test('a goal that names a path can always list and read it (cd-explain, 2026-11-17)', () => {
+    const have = new Set(['files.list', 'files.readText', 'code.edit']);
+    const files = { skills: { get: (id: string) => (have.has(id) ? mk(id, id, []) : null) } };
+    expect(shelfFor('look at the project in D:\\Work\\app and tell me what it does', files)).toEqual(['files.list', 'files.readText']);
+    expect(shelfFor('fix the bug in D:\\Work\\app', files)).toEqual(['files.readText', 'code.edit', 'files.list']);
+    expect(shelfFor('look at my project and tell me what it does', files)).toEqual([]);
+  });
 });
 
 describe('advice and challenges', () => {

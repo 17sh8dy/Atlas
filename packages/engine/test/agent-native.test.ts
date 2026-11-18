@@ -161,6 +161,31 @@ describe('a server that rejects tools', () => {
   });
 });
 
+describe('a tool call the server could not read (Ollama 500, 2026-11-17)', () => {
+  const garbled = { error: 'expected element type <function> but have <parameter>' };
+
+  test('that step is asked again the plain way; the next step offers tools again', async () => {
+    const r = rig([garbled, '{"skill":"files.list","args":{"path":"D:\\\\Work"}}', { calls: [DONE] }]);
+    const report = await r.run(GOAL);
+    expect(r.ran).toEqual(['files.list:D:\\Work']);
+    expect(r.seen.slice(0, 3).map((s) => s.tools !== undefined)).toEqual([true, false, true]);
+    expect(report.stoppedBecause).not.toBe('no-provider');
+  });
+
+  test('the other wording Ollama uses for it is recognised too', async () => {
+    const r = rig([{ error: 'XML syntax error on line 4: unexpected end element </parameter>' }, '{"skill":"files.list","args":{"path":"D:\\\\Work"}}', { calls: [DONE] }]);
+    await r.run(GOAL);
+    expect(r.ran).toEqual(['files.list:D:\\Work']);
+  });
+
+  test('any other server error still ends the task as before (no retry loop)', async () => {
+    const r = rig([{ error: 'The local model server returned 500.' }, { calls: [DONE] }]);
+    const report = await r.run(GOAL);
+    expect(r.seen.length).toBe(1);
+    expect(report.stoppedBecause).toBe('no-provider');
+  });
+});
+
 describe('batched read-only calls', () => {
   const reads = [call('files__readText', { path: 'D:\\Work\\a.txt' }), call('files__readText', { path: 'D:\\Work\\b.txt' }), call('files__list', { path: 'D:\\Work' })];
 

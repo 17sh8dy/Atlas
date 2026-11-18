@@ -402,6 +402,12 @@ interface AgentReply {
   error?: string;
 }
 
+/**
+ * A server error that means "the model's tool call was malformed", not "tools are not supported": Ollama answers 500
+ * with e.g. `expected element type <function> but have <parameter>` or `error parsing tool call: …`.
+ */
+export const MALFORMED_CALL = /expected element type|XML syntax error|error parsing tool call|failed to parse (?:the )?(?:tool|function) call/i;
+
 function askAgent(
   intelligence: IntelligenceRegistry | undefined,
   prompt: string,
@@ -728,6 +734,12 @@ export async function runAgentTask(
           // The server will not take tools: ask again the plain way, and stay there for this task.
           nativeRefused = true;
           deps.trace?.({ step: i, note: `native tools refused (${asked.error}); using text` });
+          asked = await untilHalted(askAgent(deps.intelligence, prompt, signal, deps.scale?.contextTokens, undefined), signal);
+        } else if (tools && asked.error && MALFORMED_CALL.test(asked.error) && !asked.calls.length) {
+          // The server could not read the model's own tool call (Ollama: "expected element type <function> but have
+          // <parameter>"). Tools work; this one reply was garbled. Ask this step again the plain way; the next step
+          // offers tools as usual.
+          deps.trace?.({ step: i, note: `model's tool call could not be read (${asked.error}); asking this step as text` });
           asked = await untilHalted(askAgent(deps.intelligence, prompt, signal, deps.scale?.contextTokens, undefined), signal);
         }
       } catch (err) {

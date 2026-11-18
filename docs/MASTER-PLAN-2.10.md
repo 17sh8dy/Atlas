@@ -108,7 +108,10 @@ untrusted), the agent's persistent run state (`agent/run-state.ts`), the task ke
 `previousTask` hooks in the engine. Known weakness: B11 (follow-up continuity unreliable) and the eval's continuity
 failures, where adding the previous request to the tool-selection query changed nothing.
 
-Direction to design (nothing built yet; to be designed and reviewed before code):
+**Status 2026-11-13 ✅ designed, approved and built (M0-M5), tested and live-measured; see
+`DESIGN-2.10-short-term-memory.md` and PLAN-2.10.md. Open: independent continuity tasks; not yet seen in the real app.**
+
+Direction to design (original text):
 
 - What counts as short-term: the last requests and answers, files/folders/projects just touched, findings from an
   inspection, decisions made, what failed and what is verified, open questions.
@@ -370,11 +373,13 @@ Avoid diverting engineering time into website redesign before the product itself
 
 ### Critical
 
-- Unblock evaluation.
+- Unblock evaluation. *(✅ 2026-11-13: sandbox gaps fixed, full 3-run evals recorded)*
 - Improve reliability.
 - Resolve known file-handling problems.
-- Improve context continuity (incl. short-term memory, section 4.1).
+- Improve context continuity (incl. short-term memory, section 4.1). *(✅ short-term memory built 2026-11-13; rename follow-ups still open)*
 - Validate native tool calling.
+
+*Status marks (✅) added 2026-11-13, not Brandon's text; details in PLAN-2.10.md.*
 
 ### High
 
@@ -450,12 +455,12 @@ server reports tool support).
 
 Items in this plan that are **new or not yet reflected in the code** (to be confirmed with Brandon before building):
 
-1. **Short-term memory** (section 4.1): design first.
-2. **Two-hour continuation checkpoints in every mode** (section 5): not found in the code or `PLAN-2.10.md`. Needs a
+1. **Short-term memory** (section 4.1): design first. ✅ Built 2026-11-13.
+2. **Two-hour continuation checkpoints in every mode** (section 5): ✅ defined in section 18, built 2026-11-13. Originally: not found in the code or `PLAN-2.10.md`. Needs a
    definition (what is checked at two hours, what the person is asked, what "continue" carries) before any implementation.
-3. **Do It? "autonomous public research"** (section 5) — audited 2026-11-13: already true, pinned by tests (see PLAN-2.10.md). Originally: the table is as Brandon wrote it; how that differs from today's
+3. **Do It? "autonomous public research"** (section 5) — ✅ audited 2026-11-13: already true, pinned by tests (see PLAN-2.10.md). Originally: the table is as Brandon wrote it; how that differs from today's
    Do It? behaviour (a card before the agent acts, research via `research`/`LOOKUP`) has not been audited.
-4. **Jarvis voice** (section 11): not integrated; evaluate against Piper and Kokoro through the `SpeechEngine` trait. Voice
+4. **Jarvis voice** (section 11): ⬜ open (Brandon researching). Not integrated; evaluate against Piper and Kokoro through the `SpeechEngine` trait. Voice
    cloning of a real person stays out of scope (`DESIGN-2.10-speech-engines.md`); a fixed preset voice that is recovered
    is a different question and needs its source and licence checked first.
 5. **CLI size targets** (section 8.2): estimates only. The CLI/VS Code designs in `DESIGN-2.10-cli-and-vscode.md` and
@@ -463,6 +468,9 @@ Items in this plan that are **new or not yet reflected in the code** (to be conf
    (section 9) are future work with no design yet.
 6. **"Unblock Qwen performance measurement"** (section 6): the live eval runs against local `qwen3.5:9b`; as of 2026-11-07
    a 6-run comparison (default vs text planner route) is in progress. See the 2026-11-07 section of `PLAN-2.10.md`.
+   ✅ Unblocked 2026-11-13: the sandbox gaps that broke `cd-fix` / `h-mul-bug` are fixed, and a full 3-run qwen3.5:9b eval
+   on the committed code (dev 35/36/36 of 39, held-out 19/19/19 of 20, 0 safety failures) plus a 3-run gpt-oss:20b
+   benchmark are recorded in `PLAN-2.10.md`.
 
 Permissions recorded 2026-11-07: Brandon authorised running the LunarG Vulkan SDK installer (into
 `D:\Dev\Tools\VulkanSDK`) and the Qwen3-TTS measurement spike. Everything else in `PLAN-2.10.md` "Still waiting on" is
@@ -513,5 +521,6 @@ executing code and other consequential operations still follow the selected mode
 **Jarvis voice (section 11).** Before integrating: identify the original voice engine, the voice source and its licence, and
 test compatibility with Atlas's speech architecture. No assumptions about redistribution rights.
 
-**Vulkan SDK and Qwen3-TTS spike.** Authorised, not yet executed. Wait for the six-run evaluation to finish, then run the
+**Vulkan SDK and Qwen3-TTS spike.** Authorised. ✅ Executed 2026-11-13 (results in `DESIGN-2.10-speech-engines.md`;
+WAVs not yet listened to, not wired in). Wait for the six-run evaluation to finish, then run the
 installation and experiments, so they do not disturb evaluation timings.

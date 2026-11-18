@@ -88,6 +88,7 @@ import { correctLeadingVerb } from './text/verb-typo';
 import { paraphraseCandidates } from './planner/paraphrase';
 import { CapabilityIndex } from './capabilities';
 import { aboutThisMachine, shouldRouteToAgent, trustPlan, unservedClauses } from './universal/router';
+import { untouchedPaths } from './universal/loop';
 import { reporterFor, type ActivityEvent } from './planner/executor';
 import { allTemplates } from './templates';
 import { answerKnowledge, isProductNews, unbackedClaims, notInDocsModelUnreachable, notInDocsNoModel, type KnowledgeDeps } from './knowledge';
@@ -194,6 +195,43 @@ export const LOOKUP_ASK =
 /** A command that names nothing but a pronoun: "clean it up", "fix that", "delete those". */
 const BARE_REFERENCE = /^\s*(?:please\s+)?(?:[a-z]+)\s+(?:it|this|that|them|those|these)(?:\s+(?:up|out|off|away|now|again|please|for me))*\s*[.!]*$/i;
 const LOOKUP_REPLY = /^\s*LOOKUP:\s*(.+)/i;
+/** A tool name a model was trained to search the web with (gpt-oss's `browser.search` / `web.run`, and the like). */
+const SEARCH_TOOL_NAME = /search|brows|web|lookup/i;
+/** What Atlas says when the model sent back nothing at all: silence would look like Atlas ignoring the person. */
+export const EMPTY_MODEL_REPLY = "I didn't get an answer back from the model that time. Try asking again, or put it another way.";
+
+/**
+ * 2.10: some models (gpt-oss) search with a browsing tool of their own training instead of the `LOOKUP:` line, even
+ * when no tools were offered: the reply is empty and carries a call to e.g. `web.run`. That is the same request
+ * ("check first"), so it is read as one. The query comes from the call's arguments when it has one, otherwise the
+ * person's own words. Null when no call looks like a search (nothing is run either way: Atlas only searches).
+ */
+export function lookupFromStrayCalls(calls: readonly { name: string; arguments: unknown }[], heard: string): string | null {
+  const call = calls.find((c) => SEARCH_TOOL_NAME.test(c.name));
+  if (!call) return null;
+  let args: unknown = call.arguments;
+  if (typeof args === 'string') {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      args = { query: args };
+    }
+  }
+  const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const first = (v: unknown): string => {
+    if (typeof v === 'string') return v;
+    if (Array.isArray(v)) return first(v[0]);
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      return first(o.q ?? o.query);
+    }
+    return '';
+  };
+  let query = first(a.query ?? a.q ?? a.search_query ?? a.search);
+  if (!query && typeof a.commentary === 'string') query = /["'“‘]([^"'”’]{3,})["'”’]/.exec(a.commentary)?.[1] ?? '';
+  query = (query || heard).replace(/\s+/g, ' ').trim().slice(0, 200);
+  return query || null;
+}
 /** "Continue" on its own: picks up an interrupted task only when one exists (see `askWith`). */
 export const BARE_CONTINUE = /^\s*(?:ok(?:ay)?,?\s+|yes,?\s+)?(?:please\s+)?(?:continue|keep\s+going|carry\s+on|go\s+on|resume)(?:\s+please)?\s*[.!?]*\s*$/i;
 /** Why an agent task stopped, in words, for short-term memory's "not done yet". */
@@ -1272,7 +1310,12 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
         const missing = quotedTexts(text).find(
           (quoted) => quoted && !planText.includes(JSON.stringify(quoted).slice(1, -1)),
         );
-        return missing ? `The text “${missing}” was in the request and must be copied into the step exactly as written.` : null;
+        if (missing) return `The text “${missing}” was in the request and must be copied into the step exactly as written.`;
+        // 2.10: every path the request names must be used by some step. "move D:\x\report.txt into D:\x\done (create
+        // the folder if it does not exist)" was planned as the folder alone and reported done (`r-missing-then-create`).
+        // Refused twice, the request goes to the agent, whose own check says what is not done.
+        const left = untouchedPaths(text, steps.map((step) => ({ skill: step.skill, args: step.args, ok: true, summary: '' })));
+        return left.length ? `The request names ${left.join(', ')}, but no step uses it. Add the step that does what the request says with it.` : null;
       },
     );
     // Counts only, for the activity log and diagnostics: which route, how many asks, how it ended.
@@ -1660,6 +1703,8 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
       /** With `lookup`: undecided until enough has arrived to tell an answer from a LOOKUP line. */
       let decided = !lookup;
       let wantsLookup = false;
+      /** Tool calls the model made although none were offered here (see `lookupFromStrayCalls`). */
+      let strayCalls: { name: string; arguments: unknown }[] = [];
 
       // A halted reply keeps what had already arrived (it was on screen, and
       // taking it back would be stranger than leaving it) but gets nothing
@@ -1702,6 +1747,9 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
           }
           stream?.append(shown);
         },
+        onToolCalls: (calls: { name: string; arguments: unknown }[]) => {
+          if (!over) strayCalls = strayCalls.concat(calls);
+        },
         onDone: (full: string) => {
           if (over) return;
           const asked = lookup ? LOOKUP_REPLY.exec(full) : null;
@@ -1712,8 +1760,21 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
             lookup(query).then(resolve, reject);
             return;
           }
+          const strayQuery = lookup && !full.trim() && !stream ? lookupFromStrayCalls(strayCalls, heard) : null;
+          if (lookup && strayQuery) {
+            settle();
+            this.bus.emit('conversation:lookup', { chars: strayQuery.length });
+            lookup(strayQuery).then(resolve, reject);
+            return;
+          }
           settle();
           io.typing?.(false);
+          if (!full.trim() && !stream && !grounded) {
+            const instead = fallback || EMPTY_MODEL_REPLY;
+            io.say(instead);
+            resolve({ ok: true, mode: 'chat', text: instead });
+            return;
+          }
           if (grounded && !grounded(full)) {
             const instead =
               fallback || "I started to answer, but part of it isn't in my documentation, so I'd rather not guess.";

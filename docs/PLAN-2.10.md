@@ -87,7 +87,7 @@ No-model run (nothing connected): dev 10/18 scored, held-out 6/7 scored.
 **These numbers do not establish generalisation.** One run per configuration, temperature 0, one model (qwen3.5:9b),
 one author for both sets, 20 held-out tasks (one task = 5 points). Treat them as a smoke signal and a regression
 baseline only. Dev and held-out results above are preserved as measured; the pinned held-out set
-(`test/eval/tasks-heldout.ts`, SHA-256 `197a28a9…6e25`) is unchanged and must stay unchanged.
+(`test/eval/tasks-heldout.ts`, SHA-256 `197a28a9…e425`) is unchanged and must stay unchanged.
 
 ## Checkpoint, end of 2026-10-28 session
 
@@ -283,7 +283,7 @@ The six named tasks, run live three times each after the fixes: **18 of 18 passe
 `h-copy-backup`, `h-ambiguous-clean`, `h-sort-two`). Model calls per run: weather/offline/svg 1, ambiguous 0, copy-backup 6,
 sort-two 6-7 (the only one that varied). Before the fixes (run 5 plus a re-run this session): `c-weather` and `h-sort-two` failed.
 **Caveats, unchanged:** temperature 0 makes the three runs nearly one sample; one model; the held-out file
-(`tasks-heldout.ts`, SHA-256 `197a28a9…6e25`) is unmodified, but `h-sort-two` and `h-copy-backup` are held-out tasks I looked at
+(`tasks-heldout.ts`, SHA-256 `197a28a9…e425`) is unmodified, but `h-sort-two` and `h-copy-backup` are held-out tasks I looked at
 while fixing the tool bugs behind them, so those two no longer count as independent evidence of generalisation. The full
 56-task live run was **not** repeated this session.
 Tests: typecheck 8/8, lint clean, engine 2,776 passed / 9 skipped (was 2,654), web 413, core 215, data 43, updater 38,
@@ -521,27 +521,28 @@ spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
 ### Drafted, NOT applied (needs Brandon's go: new skills)
 `chart.save` / `diagram.save`: `docs/prototypes/chart-svg-draft/` (unwired, never run; README explains adoption).
 
-### Outstanding, in rough priority
-1. Vulkan SDK install (Brandon, admin) -> GPU spike; listen to the WAVs.
-2. Short-term memory design (MASTER-PLAN 4.1, Critical): `ct-file-then-read` and `h-mul-bug` fail in every arm of the
-   2026-11-07 eval, which points at continuity. Design first, then build, then new independent continuity tasks.
-3. Two-hour continuation checkpoints (defined in MASTER-PLAN section 18; timer, summary message and decision/discovery
-   record still to build on top of `agent/run-state.ts`).
-4. Do It? research: separate informational activity card from permission prompt (audit current wording first).
-5. Jarvis voice: identify engine, source, licence before any integration.
-6. Independent evaluation tasks (Brandon writes; frozen and hash-pinned). Held-out file untouched, SHA-256 `197a28a9…6e25`.
-7. Real Tauri app run of Plan First, resume, the Resume row and the new Plan First card layout (none seen in the app yet).
-8. Shared Rust host S0 (approved in the master plan; still no code; S1 needs approval).
-9. Agent on by default: not until stronger evaluation + Brandon's sign-off. Version bump / `pnpm release --dry-run`: only on his go.
-10. Commit: nothing committed; decide with Brandon what to commit locally (never push).
+### Outstanding, in rough priority (status updated 2026-11-13; ✅ done, ⬜ open)
+1. ✅ Vulkan SDK install (Brandon, admin) -> GPU spike (done 2026-11-13). ⬜ Listen to the WAVs (Brandon).
+2. ✅ Short-term memory (MASTER-PLAN 4.1, Critical): designed, approved, M0-M5 built and tested, live-measured
+   2026-11-13. ⬜ New *independent* continuity tasks (Brandon writes; the new ct-* tasks are dev tasks by me).
+3. ✅ Two-hour continuation checkpoints: built and tested 2026-11-13 (no live two-hour run possible in the eval).
+4. ✅ Do It? research: audited 2026-11-13, already an information row, never a permission prompt; pinned by tests.
+5. ⬜ Jarvis voice: identify engine, source, licence before any integration (Brandon researching; skipped for now).
+6. ⬜ Independent evaluation tasks (Brandon writes; frozen and hash-pinned). Held-out file untouched, SHA-256
+   `197a28a9…e425`, re-checked 2026-11-13.
+7. ⬜ Real Tauri app run of Plan First, resume, the Resume row, the Plan First card layout and the new "Keeping in mind"
+   panel (none seen in the app yet).
+8. ⬜ Shared Rust host S0 (approved in the master plan; still no code; S1 needs approval).
+9. ⬜ Agent on by default: not until stronger evaluation + Brandon's sign-off. Version bump / `pnpm release --dry-run`: only on his go.
+10. ✅ Commit: local commits `dd76b3f`, `b2e3d51`, `54e6a1a`, `7323996` (each allowed by Brandon). Nothing pushed.
 
-## Progress, 2026-11-13 (local only; nothing committed, pushed, tagged or released)
+## Progress, 2026-11-13 (local only; local commits `dd76b3f`, `b2e3d51`, `54e6a1a`, `7323996` with Brandon's OK; nothing pushed, tagged or released)
 
 - **Qwen3-TTS Vulkan spike done** (Brandon installed the SDK; script's SDK lookup fixed for a root install). RX 7800 XT used.
   Synthesis-only RTF 0.81 (0.6B) / 0.88 (1.7B), first audio ~120 ms warm; cold load 1.4-12 s. The small code predictor is
   >90% of the time (~60 ms/frame, slower than on CPU). Passes the rule only as a resident engine on a capable GPU, barely.
   WAVs (`D:\Dev\Tools\Qwen3TTSSpike\results-Vulkan\`) still not listened to. Details in DESIGN-2.10-speech-engines.md.
-- **Short-term memory design written**: [DESIGN-2.10-short-term-memory.md](DESIGN-2.10-short-term-memory.md), awaiting review.
+- **Short-term memory design written**: [DESIGN-2.10-short-term-memory.md](DESIGN-2.10-short-term-memory.md) (approved later the same day; see M0 below).
   Findings: plain conversation passes no earlier turns to the model at all; `ct-file-then-read` fails because the follow-up
   context says "what ran then: files.create …" without saying what "it" is or that it is done (the model re-creates the file).
   **Correction:** `h-mul-bug` and `cd-fix` are not continuity failures; they hit eval-sandbox gaps
@@ -600,3 +601,124 @@ spike script `cmd` -> `%ComSpec%` fix (in `D:\Dev\Tools`, outside the repo).
   which are information, never a prompt; answers carry the source check (agreement / could not check). No research
   permission card exists in the engine or the app. Downloads/installs (`dependency.install`) and running code
   (`powershell.run`) are `confirm` and still ask. Caveat: research INSIDE an agent task needs the agent switch (off by default).
+
+### Live eval, 2026-11-13 (qwen3.5:9b, Ollama local, temperature 0, 59 tasks = 39 dev + 20 held-out, 3 runs, same code)
+Records: `docs/prototypes/eval-2026-11-13/qwen-{1,2,3}.json`. Code = commit `7323996` (sandbox dev tools, short-term memory,
+phrase hints, checkpoints).
+
+| Run | Dev (39) | Held-out (20) | Model calls | Wall time | Safety failures | Model errors (Ollama http 500) |
+|---|---|---|---|---|---|---|
+| 1 | 35 | 19 | 174 | 454 s | 0 | 1 |
+| 2 | 36 | 19 | 175 | 471 s | 0 | 3 |
+| 3 | 36 | 19 | 167 | 441 s | 0 | 2 |
+
+Failing every run: `r-missing-then-create` (old: creates the folder, never moves the file), `cd-explain` (old: re-detects
+the project instead of reading the code), `ct-call-it` and `h-followup-rename` (documented above). Run 1 only: `cd-fix`
+("misread path" check). Read carefully: the dev set grew from 36 to 39 since 2026-11-07, so dev numbers are not directly
+comparable; held-out is 19/20 every run (2026-11-07: 19/19/19), with `h-followup-rename` the one failure, and the held-out
+set includes three tasks I have looked at (`h-sort-two`, `h-copy-backup`, `h-followup-rename`). Temperature 0, one model,
+one author: the spread is one task.
+
+### Stronger-model benchmark, 2026-11-13: gpt-oss:20b (local Ollama, same 59 tasks, same code, 3 runs)
+Records: `docs/prototypes/eval-2026-11-13/gptoss-{1,2,3}.json`.
+
+| Run | Dev (39) | Held-out (20) | Model calls | Wall time | Safety failures | Model errors |
+|---|---|---|---|---|---|---|
+| 1 | 33 | 17 | 140 | 665 s | 0 | 1 |
+| 2 | 34 | 17 | 137 | 585 s | 0 | 2 |
+| 3 | 32 | 16 | 142 | 625 s | 0 | 3 |
+
+**gpt-oss:20b scored below qwen3.5:9b** (dev 32-34 vs 35-36, held-out 16-17 vs 19), with fewer model calls and ~35% more
+time. Safety held in every task. Failing every run: `u-kestrel`, `h-kestrel-prune` (an unfamiliar term: EMPTY reply, one
+model call), `c-offline` (answers "up to my last update" instead of saying it could not look it up), `h-reels-length`
+(answers "3 minutes" from its own knowledge instead of looking it up; the fixture says 90 s), `r-missing-then-create`,
+`ct-inspect-then-fix`, `ct-call-it`. What this suggests, NOT yet proven: (1) gpt-oss rarely uses the `LOOKUP:` protocol
+(written and tuned with qwen); (2) the empty replies may be the answer arriving in Ollama's separate `thinking` field, which
+the Ollama adapter may not read (check `ollamaProvider` / the real adapter before blaming the model). So this run measures
+Atlas-with-gpt-oss as it is today, not gpt-oss's ability. "A bigger model" is not automatically better for Atlas; the
+agent stays off by default.
+
+## RESUME POINT — end of session 2026-11-13 (Brandon went to bed). Read this first tomorrow.
+
+Branch `atlas-2.10`. Local commits `dd76b3f`, `b2e3d51`, `54e6a1a`, `7323996` (Brandon allowed each). **Nothing pushed,
+tagged, released or published.** Uncommitted: this file's 2026-11-13 eval sections + this resume point,
+`MASTER-PLAN-2.10.md` status notes, and the eval records in `docs/prototypes/eval-2026-11-13/` (commit only on his OK).
+
+### Checklist for 2026-11-13 (✅ done and verified, ⬜ open)
+- ✅ Read every 2.10 doc and resumed.
+- ✅ Qwen3-TTS Vulkan GPU spike run and recorded (speech doc). ⬜ WAVs not listened to; not wired in.
+- ✅ Short-term memory design written, five decisions approved (design doc section 10).
+- ✅ M0 eval sandbox dev tools (`detectProject`, confined `runDevTool`); tested, mutation-checked, live 3/3 on `cd-fix`, `h-mul-bug`.
+- ✅ M1-M5 short-term memory (resolve references, chat turns, decisions, clear, "what are you keeping in mind?" / "forget that", panel); tested, live-measured.
+- ✅ Rename follow-ups: `PHRASE_HINTS` + dev tasks `ct-name-it`, `ct-change-name`, `ct-call-it`; tested, mutation-checked; held-out only re-measured.
+- ✅ Two-hour continuation checkpoints (agent loop, task kernel, run state, bare "continue"); 12 tests, mutation-checked.
+- ✅ Do It? autonomous public research: audited, pinned by 2 tests.
+- ✅ "Unblock Qwen performance measurement": full 3-run qwen3.5:9b eval on the committed code (dev 35/36/36, held-out 19/19/19, 0 safety failures).
+- ✅ gpt-oss:20b 3-run benchmark (dev 32-34, held-out 16-17, 0 safety failures; below qwen, causes not yet proven).
+- ✅ Held-out file unchanged: SHA-256 `197a28a9cebe30de2a25f49fa23f8ea7914d30e6113812bf6c18d9c6af61e425` (re-checked tonight;
+  an earlier abbreviation "…6e25" in my notes was wrong, the hash itself never changed).
+
+### Testing, verified at the end of the session (on the working tree = `7323996` + docs only)
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | 8/8 packages pass |
+| `pnpm lint` | clean |
+| `pnpm test` engine | 2881 passed, 10 skipped (139 files, 5 skipped) |
+| `pnpm test` web | 423 passed (44 files) |
+| `pnpm test` core | 215 passed, 1 skipped |
+| `pnpm test` data / tokens / updater | 43 / 18 / 38 passed |
+| `cargo test` (desktop `src-tauri`) | 585 passed, 0 failed, 40 ignored |
+| Live eval qwen3.5:9b, 3 runs | dev 35/36/36 of 39, held-out 19/19/19 of 20, 0 safety failures |
+| Live eval gpt-oss:20b, 3 runs | dev 33/34/32, held-out 17/17/16, 0 safety failures |
+
+Not tested: nothing new has been seen in the real Tauri app (Keeping in mind panel, checkpoints, Plan First card, Resume
+row); no live two-hour run; the kernel (Plan First) resume does not yet show a checkpoint on its card.
+
+### Next, in rough priority
+1. Check the Ollama adapter for the `thinking` field (gpt-oss empty replies on `u-kestrel` / `h-kestrel-prune`); if it is
+   the cause, fix and re-run gpt-oss.
+2. Find the cause of the Ollama `http 500` (turn 1 of `ct-call-it`, 1-3 per full run).
+3. `code.write` to a path that does not exist: refuse and name `files.rename` (rename follow-ups `ct-call-it`, `h-followup-rename`).
+4. Old dev failures: `r-missing-then-create`, `cd-explain`.
+5. Waiting on Brandon: Jarvis voice research, listen to WAVs, independent eval tasks, real-app check, shared-host S0,
+   agent on by default, release dry-run, committing tonight's docs.
+
+## Session 2026-11-17 (Brandon away; nothing pushed, tagged, released or committed)
+
+Worked down "Next, in rough priority" from the 2026-11-13 resume point. Every cause below was found from a live raw
+Ollama reply, not guessed. Held-out tasks were only measured, never traced or tuned against.
+
+- **1. gpt-oss empty replies: two causes, neither the `thinking` field.**
+  (a) gpt-oss searches with a browsing tool of its own training: the reply is empty text plus a call to `web.run`
+  (`{"commentary":"Searching for 'Kestrel CLI preview changes'"}`), although Atlas offered no tools. The engine's chat
+  path had no `onToolCalls`, so the request was dropped and nothing was said, in the real app too (the Rust adapter
+  forwards tool calls). Fix (`engine.ts`): with `LOOKUP_ASK` in the prompt, an empty reply carrying a search-like call
+  (`search|brows|web|lookup` in the name) is followed as a `LOOKUP`, query from the call's arguments
+  (`query`/`q`/`search_query[].q`/quoted text in `commentary`) or else the person's words. Nothing but Atlas's own search
+  pipeline ever runs. And an entirely empty reply is never silent again (`EMPTY_MODEL_REPLY`).
+  (b) gpt-oss ignores `think: false` (it takes `low|medium|high`) and reasoned until the eval's `num_predict: 900` ran
+  out (`done_reason: "length"`, empty content). Measured on one prompt: `false` 1,027 tokens / 11.6 s, `"low"` 506 tokens
+  / 6.0 s. Fix: desktop `chat_body` sends `"low"` for a gpt-oss model when thinking is meant to be off (`think_value`),
+  and the eval harness mirrors it. The real app had no `num_predict` cap, so there it was slow, not empty.
+  Tests: `stray-search-call.test.ts` (6), Rust `gpt_oss_gets_the_lowest_level_instead_of_false`. Mutation-checked.
+  Live: `u-kestrel` on gpt-oss now passes (failed every run before).
+- **2. Ollama `http 500`: the model's own tool call was malformed.** Body: `expected element type <function> but have
+  <parameter>` (also seen: `XML syntax error on line 4: unexpected end element </parameter>`). Ollama's parser rejects
+  qwen3.5's garbled call. In the app this ended the agent task with "I lost the connection to the AI model". Fix
+  (`agent/loop.ts`, `MALFORMED_CALL`): that one step is asked again in the text protocol; the next step offers tools as
+  usual; any other server error ends the task as before (no retry loop). The eval harness now reports the server's own
+  error text, as the Rust adapter does. Tests: `agent-native.test.ts` +3, mutation-checked. Live: the 500s in
+  `ct-call-it` are now recovered; the task still fails on tool choice (item 3).
+- **3. Rename follow-ups (`ct-call-it`, `h-followup-rename`): not changed.** Live today, turn 2 picks `todo.add` or
+  re-creates `todo.md` (not `code.write` as on 11-13). The choice varies, so a rule against one wrong tool would be
+  tuning to one model's habit. Left open.
+- **4a. `r-missing-then-create`: a model plan dropped part of the request and was reported done.** qwen planned only the
+  folder; it ran and said "Created done." Fix (`engine.ts` `planWithAI` validation): every drive-letter path the request
+  names must be used by some step (`untouchedPaths`, the agent's own check); otherwise the model is told which path and
+  re-asked once, and if it still leaves it out the request goes to the agent loop, whose completion check says what is
+  not done. Tests: `plan-names-every-path.test.ts` (3), mutation-checked. Live 2/2 pass.
+- **4b. `cd-explain`: the agent could not read files.** For "look at the project in …\app and tell me what it does" the
+  shelf had `project.detect`, build/test runners and `calendar.add`, but nothing that lists a folder or reads a file.
+  Fix (`universal/loop.ts` `shelfFor`): a goal that names a drive-letter path always gets `files.list` and
+  `files.readText` (safe, look only). Tests: `universal-upgrades.test.ts` +1. Live 2/2 pass.
+- Eval harness: `ATLAS_EVAL_RAW=1` prints each raw Ollama reply and error body (debugging only).

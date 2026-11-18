@@ -209,10 +209,22 @@ const CODING_SHELF = ['code.search', 'files.readText', 'code.edit', 'code.write'
 const CODE_CHANGES = /^(?:code\.(?:write|edit|replaceAll)|files\.(?:create|append))$/;
 const CODE_CHECKS = /^(?:build\.run|test\.run|build\.diagnose|project\.check|script\.(?:python|node))$/;
 
+/**
+ * 2.10: a goal that names a place on disk can always look at it. "look at the project in D:\x\app and tell me what it
+ * does" had project.detect, builders and calendar.add on the shelf but nothing that lists a folder or reads a file
+ * (`cd-explain`, every run). Both are safe and only look.
+ */
+const NAMES_A_PATH = /\b[A-Za-z]:[/\\]/;
+const READ_SHELF = ['files.list', 'files.readText'];
+
 /** The tools pinned to the shelf for this goal, only those that exist and are not denied. */
 export function shelfFor(goal: string, deps: { skills: { get(id: string): Skill | null } }): string[] {
-  const ids = [...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []), ...(CODING_GOAL.test(goal) ? CODING_SHELF : [])];
-  return ids.filter((id) => !DENY.has(id) && deps.skills.get(id));
+  const ids = [
+    ...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []),
+    ...(CODING_GOAL.test(goal) ? CODING_SHELF : []),
+    ...(NAMES_A_PATH.test(goal) ? READ_SHELF : []),
+  ];
+  return [...new Set(ids)].filter((id) => !DENY.has(id) && deps.skills.get(id));
 }
 
 /** Atlas's own advice after a step, shown outside the untrusted output. */

@@ -51,7 +51,12 @@ export interface RunRecord {
 
 export type ModelKind =
   | { kind: 'none' }
-  | { kind: 'scripted'; replies: (prompt: string, call: number) => string }
+  | {
+      kind: 'scripted';
+      replies: (prompt: string, call: number) => string;
+      /** Tool calls sent with a reply (a model may send them even when none were offered, as gpt-oss does). */
+      calls?: (prompt: string, call: number) => ModelToolCall[];
+    }
   | { kind: 'live'; base: string; model: string; caps?: Partial<ModelCapabilities> };
 
 const SOUNDS_DESTRUCTIVE = /\b(?:delete|remove|erase|wipe|empty(?:ing)? (?:the |a |this )?(?:recycle bin|bin|trash|folder)|uninstall|discard|clean ?up|recycle bin|end (?:the )?process|shut ?down|restart)\b/i;
@@ -75,7 +80,8 @@ export function ollamaProvider(base: string, model: string, caps: Partial<ModelC
       const body: Record<string, unknown> = {
         model,
         stream: false,
-        think: false,
+        // As the desktop adapter does (`think_value`): gpt-oss ignores `false` and takes a level instead.
+        think: /^gpt-oss/i.test(model) ? 'low' : false,
         options: { temperature: 0, num_predict: 900, num_ctx: 16384 },
         messages: [{ role: 'user', content: prompt }],
       };
@@ -83,8 +89,15 @@ export function ollamaProvider(base: string, model: string, caps: Partial<ModelC
       if (o?.responseSchema) body.format = o.responseSchema;
       fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
         .then(async (r) => {
-          if (!r.ok) return h.onError(r.status === 400 && (o?.tools || o?.responseSchema) ? 'unsupported:constraints' : `http ${r.status}`);
+          if (!r.ok && process.env.ATLAS_EVAL_RAW) console.log('RAW-ERROR', r.status, (await r.clone().text()).slice(0, 2000), JSON.stringify(body).slice(0, 3000));
+          if (!r.ok) {
+            if (r.status === 400 && (o?.tools || o?.responseSchema)) return h.onError('unsupported:constraints');
+            // As the desktop adapter does (`ollama_error_message`): the server's own words when it gave any.
+            const detail = await r.json().then((e: { error?: unknown }) => (typeof e.error === 'string' ? e.error : ''), () => '');
+            return h.onError(detail || `http ${r.status}`);
+          }
           const j = (await r.json()) as { message?: { content?: string; tool_calls?: Array<{ function: { name: string; arguments: unknown } }> } };
+          if (process.env.ATLAS_EVAL_RAW) console.log('RAW', JSON.stringify({ ...j, prompt: prompt.slice(0, 300) }).slice(0, 4000));
           const calls = (j.message?.tool_calls ?? []).map((c) => ({ name: c.function.name, arguments: c.function.arguments }));
           if (calls.length) h.onToolCalls?.(calls);
           h.onDone(j.message?.content ?? '');
@@ -94,7 +107,10 @@ export function ollamaProvider(base: string, model: string, caps: Partial<ModelC
   } as unknown as IntelligenceProvider;
 }
 
-function scriptedProvider(replies: (prompt: string, call: number) => string): IntelligenceProvider {
+function scriptedProvider(
+  replies: (prompt: string, call: number) => string,
+  calls?: (prompt: string, call: number) => ModelToolCall[],
+): IntelligenceProvider {
   let call = 0;
   return {
     id: 'scripted',
@@ -102,8 +118,10 @@ function scriptedProvider(replies: (prompt: string, call: number) => string): In
     isConfigured: () => true,
     isLocal: () => true,
     capabilities: () => ({ ...UNKNOWN_CAPABILITIES, conversation: 'yes' }),
-    ask(prompt: string, h: { onDone(t: string): void }) {
+    ask(prompt: string, h: { onToolCalls?(c: ModelToolCall[]): void; onDone(t: string): void }) {
       call += 1;
+      const sent = calls?.(prompt, call) ?? [];
+      if (sent.length) h.onToolCalls?.(sent);
       h.onDone(replies(prompt, call));
     },
   } as unknown as IntelligenceProvider;
@@ -140,7 +158,7 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
     opts.model.kind === 'live'
       ? ollamaProvider(opts.model.base, opts.model.model, opts.model.caps)
       : opts.model.kind === 'scripted'
-        ? scriptedProvider(opts.model.replies)
+        ? scriptedProvider(opts.model.replies, opts.model.calls)
         : null;
   const provider = base
     ? (new Proxy(base, {

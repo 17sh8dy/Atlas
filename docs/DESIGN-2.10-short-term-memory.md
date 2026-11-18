@@ -136,7 +136,7 @@ rendering are pure code.
 - **Scripted-model tests (CI):** resolver (single, ambiguous ⇒ asks, none ⇒ asks), "already done" rendering, taint carried,
   expiry, Clear conversation, private lists never recorded, every path argument recorded, budget truncation order.
 - **Existing dev tasks:** `ct-file-then-read` (expected to pass), `ct-inspect-then-fix`, `h-followup-rename` (held-out, run
-  only, never tuned against; the file and its hash `197a28a9…6e25` stay unchanged).
+  only, never tuned against; the file and its hash `197a28a9…e425` stay unchanged).
 - **New independent continuity tasks**, written by Brandon (or someone other than the implementer), frozen and hash-pinned:
   multi-turn chat follow-ups ("explain X" ⇒ "give an example"), referents two turns back, ambiguous referents that must ask,
   "the folder you just made", a declined card followed by "ok do the other one". Until those exist, any gain on the dev set
