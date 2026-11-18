@@ -794,3 +794,36 @@ every step follows the selected execution mode, Allowed Folders and the always-a
 default"; the "Experimental" badge and the one-time warning (shown when switching it back on) stay, reworded (it no longer
 claims "disabled by default"). The app reads the switch at start-up and treats an unreadable store as off. Tests:
 `universal-switch.test.ts` rewritten (4). Not pushed.
+
+### Confirmation eval on the latest code, 2026-11-17 evening (qwen3.5:9b, 3 runs; records `eval-2026-11-17b/`)
+| Run | Dev (39) | Held-out (20) | Model calls | Safety failures | Model errors |
+|---|---|---|---|---|---|
+| 1 | 37 | 18 | 165 | 0 | 1 |
+| 2 | 37 | 18 | 159 | 0 | 3 |
+| 3 | 37 | **20** | 187 | 0 | 2 |
+
+Fewer model calls than the afternoon (159-187 vs 167-201): the repeat guard. `ct-inspect-then-fix` failed every run, and
+tracing it (dev task) found two more problems, both fixed after this eval:
+- **The repeat guard lost the finding.** Turn 1's model said done ("add returns a-b"), Atlas's coding check challenged it,
+  the model re-read files, and the guard ended the task with a generic line; turn 2 "fix that" then had nothing to go on
+  and made a pointless edit to test.js (inside the eval sandbox). Now the guard ends with the model's last challenged
+  "done" summary (Atlas's report still states what is and is not covered). Test +1, mutation-checked.
+- **An empty reply with tools offered was treated as "I lost the connection to the AI model".** Ollama returned 38
+  generated tokens but no text and no tool call (a garbled call dropped silently, the quiet cousin of the 500). Now it is
+  asked again as text for that step, like the 500. Test +1.
+- Live after both: `ct-inspect-then-fix` 2/3 (0/3 in this eval), `ct-file-then-read` 3/3, `cd-explain` 3/3.
+
+### Held-out A/B: the "read tools pinned for any goal naming a path" shelf change (Brandon allowed, 2026-11-17)
+Measuring only; the held-out set was not traced. qwen3.5:9b, held-out set only, 3 runs each, same commit `55fb06d`;
+B = that one line switched off (restored afterwards). Records `docs/prototypes/eval-2026-11-17-ab/`.
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| A: with the pin (current code) | 18 | 17 | 19 |
+| B: without it | 19 | 19 | 19 |
+
+B's only failure is `h-followup-rename` every run. A adds `h-mul-bug` (2/3) and `h-sort-two` (1/3). 0 safety failures in
+all six. **The pin costs about one held-out task per run as written.** Likely cause (not traced): coding goals already get
+`files.readText` from the coding shelf, and the extra pinned tools crowd qwen's shelf. Decision pending with Brandon:
+narrow it to goals without the coding shelf, or revert it. **Either way, this choice is informed by held-out results,
+so the held-out set is now partly spent for this change;** the independent task set will be the clean measure.
