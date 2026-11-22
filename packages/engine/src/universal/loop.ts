@@ -91,6 +91,41 @@ export function vetDestructive(skill: Skill | null, args: Record<string, unknown
   return null;
 }
 
+/** Skills that write a NEW file at `path`. */
+const WRITES_NEW_FILE = new Set(['files.create', 'code.write']);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const baseName = (p: string) => p.slice(Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')) + 1);
+
+/**
+ * A file the request names to move or put somewhere must be moved, not stood in for. "put a.jpg and b.jpg into a new
+ * folder called pictures" was answered with `files.create pictures\a.jpg` (an EMPTY file), then a move of the real a.jpg
+ * that collided with it, leaving the original where it was (h-sort-two, 2026-11-21; the held-out check only asks that
+ * the files exist, so it sometimes passed like that). Refused: creating a file whose name the request mentions, at a
+ * place other than the exact path it names, unless the request asks to create that file ("create notes.txt",
+ * "make a file named todo.md"). It can only refuse, never change the action.
+ */
+export function vetStandIn(skillId: string, args: Record<string, unknown>, goal: string): string | null {
+  if (!WRITES_NEW_FILE.has(skillId)) return null;
+  const path = typeof args.path === 'string' ? args.path.trim() : '';
+  const name = baseName(path);
+  if (!name || !/\.[a-z0-9]{1,8}$/i.test(name)) return null;
+  const n = escapeRe(name);
+  // The request must mention this file by name (alone, or at the end of a path)...
+  const mentioned = new RegExp(String.raw`(?:^|[\s"“'(\\/])${n}(?=$|[\s"”'),.;:!?])`, 'i');
+  if (!mentioned.test(goal)) return null;
+  // ...not ask for it to be made...
+  const madeHere = new RegExp(
+    String.raw`\b(?:create|make|write|save|new|generate|add)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?(?:new\s+|blank\s+|empty\s+)?(?:(?:text|markdown|python|js|javascript|html|css|json|config)\s+)?(?:file|document|note|script|page)?\s*(?:called|named|as)?\s*["“']?(?:[a-z]:[\\/][^\s"']*[\\/])?${n}`,
+    'i',
+  );
+  if (madeHere.test(goal)) return null;
+  // ...and the request must be about putting it somewhere (a move, a sort, "into"). Otherwise this rule says nothing.
+  if (!/\b(?:move|put|place|sort|organi[sz]e|file\s+away|tidy|into|in\s+to)\b/i.test(goal)) return null;
+  // Writing exactly at a path the request names (e.g. "overwrite D:\x\a.txt with …") is not a stand-in.
+  if (goal.toLowerCase().includes(path.toLowerCase())) return null;
+  return `the request names ${name} as a file that already exists and should be moved; creating a new ${name} would leave an empty stand-in and the real file where it was. Use files.move (or files.copy if it asks to keep the original) on the existing file.`;
+}
+
 function paramList(skill: Skill): string {
   return Object.entries(skill.params ?? {})
     .map(([n, p]) => `${n}${p.required ? '' : '?'}:${p.type}${p.enum ? `[${p.enum.join('|')}]` : ''}`)
@@ -337,7 +372,7 @@ export async function runUniversalTask(
       allow: (skillId) => offered.has(skillId) && !DENY.has(skillId) && mayRun(skillId),
       // What native tool calling may name this step: exactly what the text catalog offers, nothing wider.
       shelf: () => [...offered].filter((id) => !DENY.has(id) && mayRun(id)),
-      vet: (skillId, args, g) => vetDestructive(deps.skills.get(skillId), args, g),
+      vet: (skillId, args, g) => vetDestructive(deps.skills.get(skillId), args, g) ?? vetStandIn(skillId, args, g),
       // "Done" is checked against the executor's record. Up to twice the model is sent back to do the missing part
       // or to say what blocks it; the report then states what is and is not done whatever it answers.
       dynamicContext: (view) => progressFor(goal, view?.steps ?? [], index, deps),

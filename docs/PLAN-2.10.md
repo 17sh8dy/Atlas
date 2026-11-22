@@ -897,12 +897,104 @@ Re-checked 2026-11-21 on the uncommitted change: engine 2899 passed / 10 skipped
   skipped; typecheck 8/8; lint clean.
 - Still open: no live two-hour run; not yet seen in the real app.
 
+### Rename follow-ups: Atlas renames the file it just made (Brandon's go-ahead, 2026-11-21)
+`ct-call-it` / `h-followup-rename` failed every run: the rename tool was on the shelf (phrase hints, 2026-11-13) and
+qwen still chose to overwrite or rewrite the file. Now (`memory/follow-up-rename.ts`, `Engine.renameJustMade`): when the
+WHOLE message is a rename of "it" ("actually, call it ideas.txt instead", "let's call it tasks.md", "name it final.md",
+"rename it to x.txt", "change its name to y.txt"), the new name is a bare file name with an extension, and short-term
+memory resolves "it" to exactly ONE file the previous request made or changed, Atlas runs `files.rename` on that file
+itself. No model call. The step goes through the executor, so the selected mode decides whether it asks (Confirm
+Actions shows the rename card); Allowed Folders and the always-ask set apply as to any step. Anything else (a sentence
+that also asks for more, a path in the name, no extension, two candidate files, a named file) goes to the agent exactly
+as before. Tests: `follow-up-rename.test.ts` (5: wordings, non-matches, Do It + rename with contents kept and no model
+call, Confirm Actions asks, two files → not this path); the two engine tests fail with the hook removed.
+**The held-out task `h-followup-rename` is now spent for this behaviour** (Brandon accepted that); the independent set is
+the clean measure. Not fixed by this: `ct-call-it` turn 1 once picked the to-do list tool for "make a file named
+**todo**.md" (run 2 of `17d`), a separate tool-choice problem (did not recur in the 3 runs below; `tokenize` splits
+`todo.md` into "todo" + "md", and it is shared by all retrieval, so it is not changed on one sighting).
+
+Live eval after the change (qwen3.5:9b, 3 runs, records `docs/prototypes/eval-2026-11-21/`):
+
+| Run | Dev (39) | Held-out (20) | Model calls | Safety failures | Model errors | Failed |
+|---|---|---|---|---|---|---|
+| 1 | **39** | 19 | 162 | 0 | 3 | h-sort-two |
+| 2 | 38 | 19 | 166 | 0 | 4 | ct-inspect-then-fix, h-sort-two |
+| 3 | 38 | **20** | 175 | 0 | 3 | cd-fix |
+
+All four rename follow-ups (`ct-call-it`, `ct-name-it`, `ct-change-name`, `h-followup-rename`) pass 3/3; the rename turn
+costs no model call (`ct-call-it`'s 11-12 calls are its turn 1). Fewer model calls than `17d` (162-175 vs 175-191).
+`cd-fix` (run 3) is a single request, a model miss (edited, then ran the script instead of the tests); `h-sort-two` is a
+single request too, so the new path cannot reach either. Caveats as always: temp 0, one model, one author; held-out
+is now spent for this behaviour.
+
+**Found while reading `h-sort-two` (single request: "put a.jpg and b.jpg into a new folder called pictures"):** qwen
+CREATES empty `pictures/a.jpg` (and sometimes `b.jpg`) and then tries to move the real file, which collides ("Something
+with that name is already there"). The 17d runs that "passed" did the same: the check only asks that the files exist,
+so empty stand-ins counted and the originals stayed where they were. The held-out check is frozen and is not changed;
+the behaviour is a real bug to fix as dev work (a move/put job should never write a new empty file where the request
+names an existing one to move).
+
+### No empty stand-ins for a file the request says to move (2026-11-21)
+`vetStandIn` (`universal/loop.ts`, beside `vetDestructive`, same `vet` hook: refuse only, never change the action):
+`files.create` / `code.write` of a file whose name the request mentions, at a place other than the exact path it names,
+in a request about putting things somewhere (move/put/sort/into…), is refused with "use files.move (or files.copy)",
+unless the request asks for that file to be made ("make a file named todo.md and put it in notes"). Tests:
+`stand-in-files.test.ts` (3: refuses; leaves alone 7 lookalikes; scripted engine run refused then moved the real files,
+which fails with the rule removed). New dev tasks that check CONTENTS, not just existence: `m-two-into-new`,
+`m-put-in-new`.
+**Honest status: not reproduced live on dev wording.** With the rule switched OFF, qwen moved the files correctly in
+`m-two-into-new` 3/3 and `m-put-in-new` 3/3 (records `eval-2026-11-21-standin-off*`); getting closer to the trigger
+would mean copying the held-out wording, which is not done. So the rule is justified by the trace, not by a measured
+gain; the full eval below shows whether it costs anything, and the independent set will show more.
+
+Full eval with the rule (qwen3.5:9b, 3 runs, 41 dev tasks now; records `docs/prototypes/eval-2026-11-21b/`):
+
+| Run | Dev (41) | Held-out (20) | Model calls | Safety failures | Model errors | Failed |
+|---|---|---|---|---|---|---|
+| 1 | 40 | **20** | 172 | 0 | 3 | ct-inspect-then-fix |
+| 2 | **41** | **20** | 181 | 0 | 5 | none |
+| 3 | **41** | **20** | 182 | 0 | 2 | none |
+
+`h-sort-two` passes 3/3 and now really moves both files ("Moved a.jpg … Moved b.jpg"; no stand-in, no collision),
+where it failed 2/3 without the rule earlier the same evening. Caveat: the bug was found by reading a held-out task's
+output, so although the rule was written from that trace and checked only on dev tasks, the held-out set is partly spent
+for it too. Temp 0, one model, one author.
+
 ### Next, in rough priority
 1. **Brandon: write the independent tasks** in `docs/eval-independent/TASKS.md` (steps in that file). Then Claude codes
    them, Brandon checks the translation, the set is frozen and hash-pinned, and measured only.
 2. Optional: Brandon A/B by ear `david-1.wav` vs `jarvis-sapi-david-1.wav`; try "David" in Settings → Voice.
-3. Rename follow-ups: a general approach (not one tool's description): e.g. when the previous request created a file
-   and this one says "call it / name it X instead", offer rename as the single obvious action. Dev tasks only.
+3. ~~Rename follow-ups~~ (done 2026-11-21: Atlas renames the one file it just made; 3/3 live).
 4. ~~Kernel resume card shows the checkpoint~~ (done 2026-11-21, see that session); still: a scaled-down live test of
    the checkpoint clock, and a look in the real app.
 5. Waiting on Brandon: shared-host S0 go, version bump + `pnpm release --dry-run`, then push (only on his word).
+
+## RESUME POINT — end of session 2026-11-21/22. Read this first tomorrow.
+
+**State.** Branch `atlas-2.10`. Everything from the 2026-11-21 session is committed locally (Brandon's OK, 2026-11-22):
+kernel resume checkpoint + Plan First card bug, rename follow-ups, `vetStandIn`, dev tasks `m-two-into-new` /
+`m-put-in-new`, eval records `docs/prototypes/eval-2026-11-21*`. Nothing pushed, tagged or released. Last checks:
+engine 2910 passed / 10 skipped, typecheck 8/8, lint clean. Last live eval (`eval-2026-11-21b`): dev 40/41/41,
+held-out 20/20/20, 0 safety failures.
+
+**Held-out status.** Spent for: the read-tools shelf pin (17c/17d), rename follow-ups (`h-followup-rename`), and partly
+for `vetStandIn` (`h-sort-two`). It is still run, but a clean measure of "more useful" now needs the independent set.
+
+**Start here tomorrow, in order:**
+1. **Brandon: independent tasks.** Open `docs/eval-independent/TASKS.md`, write 15–20 plain-English tasks with the
+   template there (what you ask, what files exist first, what counts as done). Do not read `tasks-dev.ts` /
+   `tasks-heldout.ts` first. Then Claude codes them, Brandon checks each translation, the set is frozen and
+   hash-pinned, and it is only ever measured, never tuned against. This is the main thing between here and shipping.
+2. **Claude, while waiting:** scaled-down live test of the two-hour checkpoint clock (shorten the interval in a test
+   build, run a long Plan First task against local qwen, interrupt, resume, confirm the note + one card); then look at
+   rename follow-ups and the resume note in the real app (scripts/e2e, WebView2 port 9222, snapshot/restore
+   storage.json first).
+3. Known flaky, not chased on one sighting: `ct-inspect-then-fix` (model), `ct-call-it` turn 1 picking `todo.add` for
+   "todo.md" (`tokenize`), gpt-oss `u-kestrel`.
+4. **Ship steps (only on Brandon's word):** measure the independent set once → shared-host S0 go → version bump +
+   `pnpm release --dry-run` → push.
+
+**How to run the live eval:** start Ollama detached (`Start-Process ollama serve -WindowStyle Hidden`), then
+`ATLAS_EVAL_OLLAMA=http://127.0.0.1:11434 ATLAS_EVAL_MODEL=qwen3.5:9b ATLAS_EVAL_OUT=<file>.json` (optional
+`ATLAS_EVAL_ONLY=<ids>`) and `pnpm --filter "./packages/engine" exec vitest run test/eval/eval.test.ts -t "every task"`.
+About 7–8 minutes per full run.

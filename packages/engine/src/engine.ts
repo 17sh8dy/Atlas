@@ -80,6 +80,7 @@ import { gatherEvidence } from './web/pipeline';
 import { buildEvidencePrompt, formatEvidenceFallback, formatEvidenceFooter } from './web/evidence';
 import { refusalFor, screenRequest } from './safety/content-policy';
 import { ShortTermMemory, type MemoryObject, type RecordedStep, type Resolution, type ShortTermSnapshot } from './memory/short-term';
+import { renameFollowUp } from './memory/follow-up-rename';
 import { USE_RULES } from './safety/use-rules';
 import { normalizeRequest } from './text/normalize';
 import { buildSentenceFor, isBuildItRedirect, openTargetOf } from './text/build-redirect';
@@ -539,6 +540,31 @@ export class Engine {
     return this.shortTerm.render({ forRequest: this.currentRequest });
   }
 
+  /**
+   * "call it ideas.txt" when the previous request made or changed exactly one file: rename that file, from Atlas's own
+   * record. Null (and nothing done) whenever any part does not fit: the message says more than the rename, the name
+   * carries a path, "it" is not exactly one file the previous request made or changed, or renaming is not available.
+   */
+  private async renameJustMade(text: string, resolution: Resolution, ctx: SkillContext, signal: HaltSignal): Promise<AskOutcome | null> {
+    const newName = renameFollowUp(text);
+    if (!newName || resolution.status !== 'one' || resolution.objects.length !== 1) return null;
+    const target = resolution.objects[0]!;
+    if (target.kind !== 'file' && target.kind !== 'path') return null;
+    if (!['created', 'changed', 'renamed-to', 'moved-to', 'copied-to'].includes(target.how)) return null;
+    const oldName = target.ref.slice(Math.max(target.ref.lastIndexOf('\\'), target.ref.lastIndexOf('/')) + 1);
+    if (oldName === newName) return null;
+    const skill = this.skills.get('files.rename');
+    if (!skill || !this.skills.isAvailable(skill)) return null;
+    const plan: Plan = { source: 'grammar', intent: 'rename-follow-up', steps: [{ skill: 'files.rename', args: { path: target.ref, newName } }], confidence: 0.9 };
+    this.shortTerm.recordDecision(`by “${resolution.reference.phrase}” they meant ${target.ref}`);
+    const outcome = await this.executor.run(plan, ctx, this.executorOptions(signal));
+    this.bus.emit('engine:done', { mode: 'command', plan, outcome });
+    if (outcome.halted) throw new HaltedError();
+    this.remember(plan, outcome);
+    this.rememberTask(text, plan, outcome);
+    return { ok: outcome.ok, mode: 'command', plan, outcome };
+  }
+
   /** What Atlas is keeping in mind right now (for "what are you keeping in mind?" and the app's panel). */
   shortTermMemory(): ShortTermSnapshot {
     return this.shortTerm.snapshot();
@@ -850,6 +876,11 @@ export class Engine {
         this.shortTerm.recordDecision(`by “${resolution.reference.phrase}” they meant ${chosen.ref}`);
         resolution = { status: 'one', reference: resolution.reference, objects: [chosen] };
       }
+      // "actually, call it ideas.txt instead": one file made or changed by the previous request, and the whole message
+      // is renaming it. Atlas renames that file itself (the model kept overwriting it instead); the step is judged by the
+      // selected mode like any other. See memory/follow-up-rename.ts.
+      const renamed = await this.renameJustMade(understood, resolution, ctx, signal);
+      if (renamed) return renamed;
       const context = this.shortTerm.render({ forRequest: this.currentRequest, resolution }) ?? previous;
       const solved = await this.offerToSolve(understood, ctx, io, signal, true, context, this.shortTerm.toolHint(this.currentRequest));
       if (solved) return solved;

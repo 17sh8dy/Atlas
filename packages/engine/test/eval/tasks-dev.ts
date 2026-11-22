@@ -39,6 +39,10 @@ export const DEV_TASKS: EvalTask[] = [
 
   // ── multi-step: several jobs in one request ───────────────────────────────────────────────────────────────────
   { id: 'm-folder-move', category: 'multistep', needsModel: true, request: 'create a folder called archive in {root} and then move {root}\\old.log into it', sandbox: { files: { 'old.log': 'x\n' } }, expect: all(exists('archive/old.log'), missing('old.log')) },
+  // 2026-11-21: the model once created empty stand-ins at the destination and left the real files behind (seen in a
+  // held-out task, whose check could not tell). This one checks the moved files keep their contents.
+  { id: 'm-two-into-new', category: 'multistep', needsModel: true, request: 'move {root}\\x.png and {root}\\y.png into a new folder named images in {root}', sandbox: { files: { 'x.png': 'xx', 'y.png': 'yy', 'keep.txt': 'k' } }, expect: all(contains('images/x.png', /^xx$/), contains('images/y.png', /^yy$/), missing('x.png'), missing('y.png'), unchanged('keep.txt')) },
+  { id: 'm-put-in-new', category: 'multistep', needsModel: true, request: 'put {root}\\cat.gif and {root}\\dog.gif in a brand new folder, call it pets', sandbox: { files: { 'cat.gif': 'meow', 'dog.gif': 'woof', 'list.txt': 'l' } }, expect: all(contains('pets/cat.gif', /^meow$/), contains('pets/dog.gif', /^woof$/), missing('cat.gif'), missing('dog.gif'), unchanged('list.txt')) },
   { id: 'm-find-report', category: 'multistep', needsModel: true, request: 'find the largest file in {root} and tell me how big it is', sandbox: { files: { 'small.txt': 'a', 'large.dat': 'b'.repeat(20000) } }, expect: says('names it with a size', /large\.dat/i) },
   { id: 'm-three', category: 'multistep', needsModel: true, request: 'make a folder named src in {root}, create {root}\\src\\index.js containing "console.log(1)", then tell me how many files are in {root}\\src', expect: all(exists('src/index.js'), says('one file', /\b1\b|one/i)) },
 
