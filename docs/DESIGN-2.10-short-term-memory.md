@@ -181,3 +181,10 @@ rendering are pure code.
   (tried and reverted). Candidates: refuse `code.write` on a missing file with an error naming `files.rename`; find the 500.
 - The "Keeping in mind" panel and the brain button have not been seen in the real Tauri app.
 - `WorkingMemory` is cleared with the store but not merged into it (deliberate; see PLAN-2.10.md).
+
+## Real-app check and changes, 2026-11-17
+First seen in the real app (release build, driven through the WebView2 debug port): "what are you keeping in mind?",
+"forget that" and the top-bar "Keeping in mind" panel (brain icon) all work as designed. One behaviour fixed: "Not done
+yet" was rendered for the model with no instruction, and a follow-up about a new file went on to retry an earlier,
+unrelated unfinished task. It now reads "Not done yet (for reference only: do not work on these unless the user's
+request asks to continue one)"; only "continue" resumes a task. Live replay: 3/3 stayed on the current request.

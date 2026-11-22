@@ -374,12 +374,12 @@ Avoid diverting engineering time into website redesign before the product itself
 ### Critical
 
 - Unblock evaluation. *(✅ 2026-11-13: sandbox gaps fixed, full 3-run evals recorded)*
-- Improve reliability.
-- Resolve known file-handling problems.
+- Improve reliability. *(2026-11-17: Ollama 500 / empty-reply recovery, repeat-read guard, plan-coverage check, follow-up scope; see PLAN-2.10.md)*
+- Resolve known file-handling problems. *(2026-11-17: `r-missing-then-create` fixed; rename follow-ups still open)*
 - Improve context continuity (incl. short-term memory, section 4.1). *(✅ short-term memory built 2026-11-13; rename follow-ups still open)*
 - Validate native tool calling.
 
-*Status marks (✅) added 2026-11-13, not Brandon's text; details in PLAN-2.10.md.*
+*Status marks added 2026-11-13 and 2026-11-17, not Brandon's text; details in PLAN-2.10.md.*
 
 ### High
 
@@ -448,7 +448,7 @@ The website can follow later.
 
 ## 17. How this lines up with the repo (added 2026-11-07; not Brandon's text)
 
-Matches `PLAN-2.10.md`: the four modes and F8; no fifth mode; agent off by default; best Qwen 3.5 9B results (31/36 dev,
+Matches `PLAN-2.10.md`: the four modes and F8; no fifth mode; agent ON by default since 2026-11-17 (Brandon's sign-off; off before); best Qwen 3.5 9B results (31/36 dev,
 16/20 held-out, run 5); held-out set hash-pinned and untouched; no push/tag/release without his word; Rust host S0
 approved, S1 not; Phase 3 and resume off by default; batching off by default; native tool calling built (default where the
 server reports tool support).

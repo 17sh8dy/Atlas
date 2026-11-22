@@ -57,7 +57,7 @@ import type { SkillRegistry } from '../skills/registry';
 import { fingerprintSteps } from '../watch/conditions';
 import { checkGraph, dependentsOf, nextReady, orderedSteps } from './graph';
 import type { TaskStore } from './store';
-import { CheckpointClock, checkpointMessage, makeCheckpoint, withCheckpoint } from './checkpoint';
+import { CheckpointClock, checkpointLine, checkpointMessage, makeCheckpoint, withCheckpoint } from './checkpoint';
 
 export interface TaskHost {
   /** `Engine.run`: the validated executor. The only way a step does anything. */
@@ -248,6 +248,11 @@ export class TaskKernel {
       return task;
     }
 
+    // The last two-hour checkpoint, said BEFORE any card, so the person sees what continuing starts from (in Plan First it
+    // sits right above the plan card; a structured card shows only its brief and steps). The steps' own states, which
+    // the card lists, are newer than it. It approves nothing.
+    const cp = task.checkpoints?.[task.checkpoints.length - 1];
+    if (cp) io.say(`Picking up “${task.goal.slice(0, 100)}” where it stopped. At the last checkpoint, ${checkpointLine(cp).replace(/^Last checkpoint: /, '')}. Steps that already finished are not run again.`);
     const approval = await this.approve(task, io);
     if (!approval.approved) {
       this.endUnreached(task, 'you said no');
@@ -475,7 +480,9 @@ export class TaskKernel {
 
   private async approve(task: Task, io: EngineIO): Promise<{ approved: boolean; keys: Set<string> }> {
     if (this.host.mode() !== 'planFirst') return { approved: true, keys: new Set() };
-    const pending = orderedSteps(task.steps.filter((s) => s.status === 'pending'));
+    // Order the WHOLE plan, then keep what is pending: ordering only the pending steps dropped every step whose
+    // prerequisite had already finished, so a resumed plan showed no card and each step asked on its own (2026-11-21).
+    const pending = orderedSteps(task.steps).filter((s) => s.status === 'pending');
     const view = pending.map((s) => ({
       label: s.label,
       consequential: riskOf(this.skills.get(s.skill), s.args) === 'confirm',

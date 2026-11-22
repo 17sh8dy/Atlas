@@ -213,16 +213,29 @@ const CODE_CHECKS = /^(?:build\.run|test\.run|build\.diagnose|project\.check|scr
  * 2.10: a goal that names a place on disk can always look at it. "look at the project in D:\x\app and tell me what it
  * does" had project.detect, builders and calendar.add on the shelf but nothing that lists a folder or reads a file
  * (`cd-explain`, every run). Both are safe and only look.
+ * ONLY for a request to be TOLD something about the place, never one asking for a change: pinned for every goal naming
+ * a path it cost held-out tasks (A/B 2026-11-17: 18/17/19 with, 19/19/19 without; for coding goals only it still cost
+ * the file-moving task). Narrowed twice on Brandon's call, so this choice was informed by held-out results; see
+ * docs/PLAN-2.10.md. The independent task set is the clean measure of it.
  */
 const NAMES_A_PATH = /\b[A-Za-z]:[/\\]/;
 const READ_SHELF = ['files.list', 'files.readText'];
+/** Asks to be told something: "tell me", "what's in", "explain", "look at … and tell me", a question mark. */
+const ASKS_TO_BE_TOLD = /\b(?:tell\s+me|show\s+me|explain|describe|summari[sz]e|what(?:'s|\s+is|\s+are|\s+does|\s+do)|which|how\s+many|is\s+there|are\s+there)\b|\?\s*$/i;
+/** Asks for a change: then the shelf is the change's tools, not extra reading. */
+const ASKS_FOR_CHANGE = /\b(?:move|copy|rename|delete|remove|create|make|put|write|fix|edit|change|organi[sz]e|sort|install|run|build|add|replace|zip|unzip)\b/i;
+/** The read tools belong on the shelf for this goal: it names a place and only asks to be told about it. */
+export function wantsReadShelf(goal: string): boolean {
+  return NAMES_A_PATH.test(goal) && ASKS_TO_BE_TOLD.test(goal) && !ASKS_FOR_CHANGE.test(goal) && !CODING_GOAL.test(goal);
+}
 
 /** The tools pinned to the shelf for this goal, only those that exist and are not denied. */
 export function shelfFor(goal: string, deps: { skills: { get(id: string): Skill | null } }): string[] {
+  const coding = CODING_GOAL.test(goal);
   const ids = [
     ...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []),
-    ...(CODING_GOAL.test(goal) ? CODING_SHELF : []),
-    ...(NAMES_A_PATH.test(goal) ? READ_SHELF : []),
+    ...(coding ? CODING_SHELF : []),
+    ...(wantsReadShelf(goal) ? READ_SHELF : []),
   ];
   return [...new Set(ids)].filter((id) => !DENY.has(id) && deps.skills.get(id));
 }

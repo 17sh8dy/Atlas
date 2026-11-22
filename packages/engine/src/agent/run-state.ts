@@ -23,6 +23,8 @@
 import type { ExecutionMode, SkillArgs, Storage, TaskCheckpoint } from '@atlas/core';
 import { redactSecrets } from '@atlas/core';
 import type { AgentRunSeed, AgentStepLog, AgentStopReason } from './loop';
+// Functions only, used at call time: the cycle with task/checkpoint.ts (which uses scrubText from here) is harmless.
+import { checkpointLine } from '../task/checkpoint';
 
 /** Lower-case on purpose: `storage.rs` refuses anything else, silently. */
 export const AGENT_RUNS_KEY = 'atlas.agentruns';
@@ -178,9 +180,7 @@ export function describeRun(record: AgentRunRecord): string {
   const line = `“${record.goal.slice(0, 100)}” — ${where} after ${ok} step${ok === 1 ? '' : 's'} that worked${record.steps.length > ok ? ` (${record.steps.length - ok} failed)` : ''}`;
   // The last two-hour checkpoint, so the card says what continuing starts from.
   const cp = record.checkpoints?.[record.checkpoints.length - 1];
-  if (!cp) return line;
-  const left = cp.unfinished.length ? `; still to do then: ${cp.unfinished.slice(0, 3).join('; ')}` : '';
-  return `${line}. Last checkpoint: ${cp.done.length} thing${cp.done.length === 1 ? '' : 's'} done${left}${cp.next ? `; next: ${cp.next}` : ''}`;
+  return cp ? `${line}. ${checkpointLine(cp)}` : line;
 }
 
 /**

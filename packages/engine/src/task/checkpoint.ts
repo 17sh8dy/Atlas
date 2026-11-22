@@ -103,6 +103,15 @@ export function checkpointHistory(cp: TaskCheckpoint): string {
   return lines.join('\n');
 }
 
+/**
+ * One line for a card: how far the last checkpoint said the task had got. Used by the agent's resume card
+ * (`describeRun`) and the task kernel's resume (a Plan First plan), so both read the same.
+ */
+export function checkpointLine(cp: TaskCheckpoint): string {
+  const left = cp.unfinished.length ? `; still to do then: ${cp.unfinished.slice(0, 3).join('; ')}` : '';
+  return `Last checkpoint: ${cp.done.length} thing${cp.done.length === 1 ? '' : 's'} done${left}${cp.next ? `; next: ${cp.next}` : ''}`;
+}
+
 /** Keep the newest few. */
 export function withCheckpoint(list: readonly TaskCheckpoint[] | undefined, cp: TaskCheckpoint): TaskCheckpoint[] {
   return [...(list ?? []), cp].slice(-CHECKPOINTS_KEPT);

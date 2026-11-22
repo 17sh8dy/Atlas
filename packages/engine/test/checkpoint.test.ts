@@ -212,6 +212,58 @@ describe('the task kernel (an approved Plan First plan)', () => {
     expect(task.checkpoints![0]!.unfinished).toEqual(['Step x.c']);
     expect(asked.filter((q) => /checkpoint|continue/i.test(q))).toEqual([]);
   });
+
+  /** An interrupted plan saved with a checkpoint: step a done, b and c (consequential) still to run. */
+  async function interruptedPlan(mode: ExecutionMode, withCheckpoint = true) {
+    const ran: string[] = [];
+    const registry = new SkillRegistry({ capabilities: () => [] });
+    const step = (id: string, risk: 'safe' | 'confirm'): Skill => ({ id, label: `Step ${id}`, domain: 'x', description: id, risk, params: {}, async run() { ran.push(id); return { ok: true, message: `${id} done` }; } });
+    registry.registerMany([step('x.a', 'safe'), step('x.b', 'confirm'), step('x.c', 'confirm')]);
+    const engine = new Engine({ skills: registry, grammar: new Grammar(), getExecutionMode: () => mode });
+    const store = new TaskStore(memoryStorage());
+    await store.save({
+      id: 'stopped',
+      goal: 'tidy the reports',
+      source: 'recipe',
+      onFailure: 'stop',
+      status: 'interrupted',
+      createdAt: 1,
+      updatedAt: 2,
+      steps: [
+        { id: 'a', skill: 'x.a', args: {}, label: 'Step x.a', status: 'done', attempts: 1, safeToRepeat: true },
+        { id: 'b', skill: 'x.b', args: {}, label: 'Step x.b', status: 'pending', attempts: 0, safeToRepeat: false, dependsOn: ['a'] },
+        { id: 'c', skill: 'x.c', args: {}, label: 'Step x.c', status: 'pending', attempts: 0, safeToRepeat: false, dependsOn: ['b'] },
+      ],
+      ...(withCheckpoint ? { checkpoints: [makeCheckpoint({ at: 1, elapsedMs: 2 * HOUR, done: ['Step x.a'], unfinished: ['Step x.b', 'Step x.c'], next: 'Step x.b' })] } : {}),
+    });
+    const kernel = new TaskKernel({ host: engine.taskHost(), store, skills: registry, now: () => 3, sleep: async () => {} });
+    const events: string[] = [];
+    const io: EngineIO = { say: (s) => events.push(`say: ${s}`), confirm: async (q) => (events.push(`card: ${q}`), true) };
+    const task = await kernel.resume('stopped', io, {});
+    return { ran, events, task };
+  }
+  const NOTE = /^say: Picking up “tidy the reports” where it stopped\. At the last checkpoint, 1 thing done; still to do then: Step x\.b; Step x\.c; next: Step x\.b\. Steps that already finished are not run again\.$/;
+
+  test('Plan First: resuming says the last checkpoint right before the plan card (one card), and runs only what was left', async () => {
+    const { ran, events, task } = await interruptedPlan('planFirst');
+    const cards = events.filter((e) => e.startsWith('card: '));
+    expect(cards).toEqual(['card: ⚠️ Run this plan?']);
+    const note = events.findIndex((e) => NOTE.test(e));
+    expect(note).toBeGreaterThanOrEqual(0);
+    expect(note).toBe(events.indexOf(cards[0]!) - 1);
+    expect(ran).toEqual(['x.b', 'x.c']);
+    expect(task.status).toBe('done');
+  });
+
+  test('without a card (Do It) it is still said; with no checkpoint, nothing extra', async () => {
+    const shown = await interruptedPlan('doIt');
+    expect(shown.events.filter((e) => NOTE.test(e))).toHaveLength(1);
+    expect(shown.ran).toEqual(['x.b', 'x.c']);
+
+    const none = await interruptedPlan('planFirst', false);
+    expect(none.events.filter((e) => /Picking up|checkpoint/i.test(e))).toEqual([]);
+    expect(none.events.filter((e) => e.startsWith('card: '))).toHaveLength(1);
+  });
 });
 
 describe('"continue"', () => {

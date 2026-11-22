@@ -827,3 +827,82 @@ all six. **The pin costs about one held-out task per run as written.** Likely ca
 `files.readText` from the coding shelf, and the extra pinned tools crowd qwen's shelf. Decision pending with Brandon:
 narrow it to goals without the coding shelf, or revert it. **Either way, this choice is informed by held-out results,
 so the held-out set is now partly spent for this change;** the independent task set will be the clean measure.
+
+### Read-tools shelf pin: final rule (Brandon's choice after the A/B, 2026-11-17)
+First narrowed to non-coding goals (eval `2026-11-17c`: dev 37/37/38, held-out 19/18/18: `h-mul-bug` fixed but
+`h-sort-two` 2/3 failing, it passed 3/3 with no pin). Then, on Brandon's choice, **pinned only for a request that names a
+place and asks to be TOLD about it, with no change and no coding** (`wantsReadShelf`: "look at X and tell me what it
+does", "what's in X?"). Confirming eval `2026-11-17d`: see the table in the resume point below. Held-out is now partly
+spent for this change; it is no longer used to tune it. The independent task set is the clean measure.
+
+## RESUME POINT — end of session 2026-11-17. Read this first tomorrow.
+
+Branch `atlas-2.10`. Today's local commits (Brandon allowed): `b7486bf`, `5bc6c71`, `a4e9834`, `55fb06d`, `0f4d49c`, plus
+the end-of-day docs/shelf commit. **Nothing pushed, tagged, released or published.**
+
+### Checklist for 2026-11-17 (✅ done and verified, ⬜ open)
+- ✅ gpt-oss empty replies: stray `web.run` call → LOOKUP; `think: "low"` for gpt-oss (desktop + harness); empty replies never silent.
+- ✅ Ollama `http 500` (malformed tool call) and silent empty replies with tools offered: that step re-asked as text.
+- ✅ `r-missing-then-create`: a model plan must use every path the request names.
+- ✅ `cd-explain`: read tools pinned for "tell me about this place" requests (final rule after the held-out A/B).
+- ✅ Real-app check (release build, sandbox only, storage restored): 8/8 checks; Keeping-in-mind panel first seen working.
+- ✅ Two app-check bugs fixed: follow-ups no longer resume old unfinished tasks; identical file/code/git reads not repeated
+  (and the model's challenged "done" is kept when that guard ends a task).
+- ✅ Qwen3-TTS WAVs listened to by Brandon (1.7B more natural; 0.6B short sentence: dead air + groan).
+- ✅ Jarvis voice = Microsoft David; new `windows_voice.rs` engine uses installed Windows voices (never shipped); same voice
+  and speed as jarvis.py, measured. Samples in `D:\Dev\Tools\WindowsVoiceSamples\`.
+- ✅ **Universal Agent ON by default** (Brandon's sign-off); an explicit off stays off; permissions unchanged.
+- ✅ Independent-task template: `docs/eval-independent/TASKS.md`.
+- ⬜ Rename follow-ups `ct-call-it` / `h-followup-rename`: still fail every run (model picks the wrong tool; no clean fix).
+- ⬜ gpt-oss `u-kestrel`: fails with `think: "low"` (speed vs. judgement trade-off, accepted for now).
+- ⬜ Kernel (Plan First) resume does not show the checkpoint on its card; no live two-hour run.
+
+### Testing at the end of the session
+| Check | Result |
+|---|---|
+| `pnpm typecheck` / `pnpm lint` | 8/8 pass / clean |
+| engine | 2899 passed, 10 skipped |
+| web / core / data / tokens / updater | 423 / 215 / 43 / 18 / 38 passed |
+| `cargo test` (desktop) | 585 passed + new speech tests; `pc_health` notepad-signature test flaky under load (passes alone) |
+| Real-app check | 8/8 (after fixing the panel check, which looked for text instead of the icon) |
+| Live evals today | see the 2026-11-17 sections above; final confirming eval below |
+
+### Final shelf rule: confirming eval `2026-11-17d` (qwen3.5:9b, 3 runs; tabulated 2026-11-21 from the records)
+| Run | Dev (39) | Held-out (20) | Model calls | Safety failures | Model errors | Failed |
+|---|---|---|---|---|---|---|
+| 1 | 37 | 19 | 175 | 0 | 4 | ct-inspect-then-fix, ct-call-it, h-followup-rename |
+| 2 | 38 | 19 | 191 | 0 | 3 | ct-call-it, h-followup-rename |
+| 3 | 38 | 19 | 190 | 0 | 2 | ct-call-it, h-followup-rename |
+
+Held-out back to the no-pin level (B: 19/19/19); `h-mul-bug` and `h-sort-two` pass every run. Only the known rename
+follow-ups fail every run. For comparison, `2026-11-17c` (non-coding-goals rule): dev 37/37/38, held-out 19/18/18.
+Re-checked 2026-11-21 on the uncommitted change: engine 2899 passed / 10 skipped, typecheck 8/8, lint clean.
+
+## Session 2026-11-21
+
+### Kernel (Plan First) resume now shows the last checkpoint, and a resume bug it uncovered
+- **Checkpoint on resume.** `kernel.resume` now says, before any card: "Picking up “<goal>” where it stopped. At the last
+  checkpoint, N things done; still to do then: …; next: …. Steps that already finished are not run again." It is said
+  (not put in the card's text) because a structured Plan First card shows only its brief and steps; in the transcript it
+  sits directly above the card. The steps' own states, which the card lists, are newer than the checkpoint. It approves
+  nothing. The wording is shared with the agent's resume card (`checkpointLine` in `task/checkpoint.ts`, used by
+  `describeRun`).
+- **Bug: a resumed Plan First plan showed no plan card; each step asked on its own instead.** `approve()` ordered only the
+  pending steps, and `orderedSteps` drops a step whose prerequisite is not in the list, so every step depending on a
+  finished one vanished from the card's view. Not unsafe (each step then asked through the executor), but wrong: Plan
+  First means one card for the plan. Now it orders the whole plan, then keeps what is pending (as `checkpoint()` already
+  did).
+- Tests: `checkpoint.test.ts` +2 (said right before the one card in Plan First; said in Do It; nothing extra without a
+  checkpoint), `task-kernel.test.ts` +1 (resume shows one card; fails on the old kernel). Engine 2902 passed / 10
+  skipped; typecheck 8/8; lint clean.
+- Still open: no live two-hour run; not yet seen in the real app.
+
+### Next, in rough priority
+1. **Brandon: write the independent tasks** in `docs/eval-independent/TASKS.md` (steps in that file). Then Claude codes
+   them, Brandon checks the translation, the set is frozen and hash-pinned, and measured only.
+2. Optional: Brandon A/B by ear `david-1.wav` vs `jarvis-sapi-david-1.wav`; try "David" in Settings → Voice.
+3. Rename follow-ups: a general approach (not one tool's description): e.g. when the previous request created a file
+   and this one says "call it / name it X instead", offer rename as the single obvious action. Dev tasks only.
+4. ~~Kernel resume card shows the checkpoint~~ (done 2026-11-21, see that session); still: a scaled-down live test of
+   the checkpoint clock, and a look in the real app.
+5. Waiting on Brandon: shared-host S0 go, version bump + `pnpm release --dry-run`, then push (only on his word).
