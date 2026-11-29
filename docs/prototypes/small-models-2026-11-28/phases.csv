@@ -1,0 +1,21 @@
+1795894199909,bench ATLAS_BENCH_MODELS=qwen3.5:4b-text-research,qwen3.5:2b-text-research,lfm3:1.7b-research ATLAS_BENCH_SET=dev
+1795894358538,bench ATLAS_BENCH_MODELS=qwen3.5:4b-text-research,qwen3.5:2b-text-research,lfm3:1.7b-research,qwen3.5:9b ATLAS_BENCH_SET=heldout
+1795895263669,bench ATLAS_BENCH_MODELS=qwen3.5:4b-text-research,qwen3.5:2b-text-research,lfm3:1.7b-research,qwen3:1.7b,llama3.2:3b,qwen3:4b,qwen3.5:9b ATLAS_BENCH_SET=cpu ATLAS_BENCH_PROFILE=cpu4
+1795897278877,eval gpu qwen3.5:4b-text-research 1
+1795897634271,eval gpu qwen3.5:2b-text-research 1
+1795897780045,eval gpu lfm3:1.7b-research 1
+1795898096671,eval gpu qwen3.5:4b-text-research 2
+1795898439872,eval gpu qwen3.5:2b-text-research 2
+1795898571167,eval gpu lfm3:1.7b-research 2
+1795898815400,eval gpu qwen3.5:4b-text-research 3
+1795899156627,eval gpu qwen3.5:2b-text-research 3
+1795899300267,eval gpu lfm3:1.7b-research 3
+1795899492501,eval gpu qwen3.5:9b 1
+1795900004025,eval gpu qwen3:4b 1
+1795900197067,eval gpu llama3.2:3b 1
+1795900660522,eval gpu qwen3:1.7b 1
+1795900775466,cpu evals
+1795900779102,eval cpu4 lfm3:1.7b-research 1
+1795905075975,eval cpu4 qwen3.5:2b-text-research 1
+1795907675992,eval cpu4 qwen3.5:4b-text-research 1
+1795915893781,DONE
