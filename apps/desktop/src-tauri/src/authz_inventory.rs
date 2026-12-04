@@ -65,6 +65,7 @@ pub const COMMANDS: &[(&str, &str, Class)] = &[
     ("catalog_make.rs", "create_shortcut", Class::FileChange),
     ("catalog_make.rs", "create_url_shortcut", Class::FileChange),
     ("catalog_make.rs", "duplicate_path", Class::FileChange),
+    ("catalog_system.rs", "defender_scan", Class::ProcessOrSystem),
     ("catalog_system.rs", "dns_lookup", Class::NetworkEgress),
     ("catalog_system.rs", "firmware_info", Class::Read),
     ("catalog_system.rs", "process_details", Class::Read),

@@ -7,7 +7,7 @@
  * different request, and not one Atlas takes — see docs/TOOL-CATALOG.md.
  */
 
-import type { Platform, Skill } from '@atlas/core';
+import type { DefenderScan, KnownFolder, Platform, Skill } from '@atlas/core';
 import { matchRunningProcess } from '../text/processes';
 
 const fail = (e: unknown, fallback: string) => ({
@@ -27,6 +27,24 @@ function mb(bytes: number): string {
 }
 
 const onOff = (v: boolean | null) => (v === null ? 'unknown' : v ? 'on' : 'off');
+
+/** The reply for a Defender scan. Only what Defender reported: no guesses about other files. */
+export function describeDefenderScan(r: DefenderScan): string {
+  const what = r.scope === 'quick' ? 'quick scan' : `scan of ${r.scope}`;
+  const stopped = r.timedOut ? ` The ${what} ran past its time limit and was stopped, so it may not have finished.` : '';
+  if (!r.threats.length) {
+    return r.timedOut ? `🛡️ Defender found no threats before it was stopped.${stopped}` : `🛡️ Defender ${what} finished: no threats found.`;
+  }
+  const list = r.threats
+    .slice(0, 8)
+    .map((t) => `• ${t.name}${t.files.length ? ` (${t.files.slice(0, 3).join(', ')}${t.files.length > 3 ? ` and ${t.files.length - 3} more` : ''})` : ''}`)
+    .join('\n');
+  const more = r.threats.length > 8 ? `\n…and ${r.threats.length - 8} more.` : '';
+  const after = r.reportOnly
+    ? 'Nothing was changed (this scan only reports). Open Windows Security → Virus & threat protection to deal with them.'
+    : "Defender handled them by its own settings (usually quarantine). Open Windows Security → Protection history to see or restore them. Atlas didn't delete anything.";
+  return `🛡️ Defender ${what} found ${r.threats.length} threat${r.threats.length === 1 ? '' : 's'}:\n${list}${more}\n${after}${stopped}`;
+}
 
 export function createCatalogSystemSkills(platform: Platform): Skill[] {
   const skills: Skill[] = [];
@@ -175,6 +193,39 @@ export function createCatalogSystemSkills(platform: Platform): Skill[] {
         return { ok: true, message: `🛡️ Firewall ${fwText}. ${df}. Atlas ${s.atlasElevated ? 'is' : 'is not'} running as administrator.`, data: s };
       } catch (e) {
         return fail(e, "I couldn't read the security status.");
+      }
+    },
+  });
+
+  skills.push({
+    id: 'security.defenderScan',
+    label: 'Defender scan',
+    icon: '🛡️',
+    domain: 'system',
+    description:
+      "Run a Microsoft Defender virus scan with Windows' own scanner and say what it found: a quick scan of the PC, or a report-only scan of one file or folder inside the Allowed Folders. Atlas never deletes or quarantines anything itself.",
+    needs: ['system'],
+    // It runs for minutes, and a quick scan leaves anything found to Defender's own settings.
+    risk: 'confirm',
+    confirmAs: (a) => {
+      const path = String(a.path ?? '').trim();
+      return path
+        ? `run a Microsoft Defender scan of ${path} (report only: nothing is moved or removed)`
+        : "run a Microsoft Defender quick scan of this PC (a few minutes; anything it finds is handled by Defender's own settings, usually quarantine, which can be undone in Windows Security. Atlas deletes nothing)";
+    },
+    examples: ['scan my pc for viruses', 'run a defender scan', 'scan my downloads for viruses'],
+    params: { path: { type: 'string', required: false, description: 'a file or folder to scan; leave it out for a quick scan of the whole PC' } },
+    async run(args) {
+      let path = String(args.path ?? '').trim();
+      if (!platform.defenderScan) return { ok: false, error: 'Defender scans need the Atlas desktop app on Windows.' };
+      try {
+        // "my downloads", "the desktop folder": a known folder by its word.
+        const known = /^(?:my\s+|the\s+)?(downloads|documents|desktop|pictures|music|videos)(?:\s+folder)?$/i.exec(path);
+        if (known && platform.knownFolder) path = await platform.knownFolder(known[1]!.toLowerCase() as KnownFolder);
+        const r = await platform.defenderScan(path || undefined);
+        return { ok: true, message: describeDefenderScan(r), data: r };
+      } catch (e) {
+        return fail(e, "The Defender scan didn't run.");
       }
     },
   });

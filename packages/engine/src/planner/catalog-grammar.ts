@@ -255,6 +255,31 @@ export function createCatalogGrammar(): GrammarRule[] {
     },
 
     {
+      // A Microsoft Defender scan: the whole PC (quick) or one file or folder. The skill asks first.
+      name: 'defenderScan',
+      // "do a virus scan" starts like a question; the phrasings below are only ever requests, and the skill asks first.
+      order: -10.191,
+      pathSafe: true,
+      questionSafe: ['defender-scan'],
+      test(lower, raw) {
+        const THREAT = String.raw`(?:virus(?:es)?|malware|threats?|spyware|trojans?)`;
+        const PC = String.raw`(?:(?:my|the|this)\s+)?(?:pc|computer|laptop|system|machine|device)`;
+        const SCAN = String.raw`(?:(?:a\s+)?(?:quick\s+)?(?:windows\s+|microsoft\s+)?(?:defender|virus|antivirus|anti-virus|malware)\s+scan)`;
+        const quick =
+          new RegExp(String.raw`^\s*(?:please\s+)?(?:can\s+you\s+)?(?:scan|check)\s+${PC}\s+(?:for\s+${THREAT})\s*[?.!]*$`).test(lower) ||
+          new RegExp(String.raw`^\s*(?:please\s+)?(?:can\s+you\s+)?(?:run|do|start)\s+${SCAN}(?:\s+(?:on|of)\s+${PC})?\s*[?.!]*$`).test(lower) ||
+          new RegExp(String.raw`^\s*(?:please\s+)?(?:can\s+you\s+)?(?:check|scan)\s+for\s+${THREAT}\s*[?.!]*$`).test(lower) ||
+          new RegExp(String.raw`^\s*${SCAN}\s*[?.!]*$`).test(lower);
+        if (quick) return plan(step('security.defenderScan', {}), 'defender-scan');
+        const target =
+          new RegExp(String.raw`^\s*(?:please\s+)?(?:can\s+you\s+)?(?:scan|check)\s+(.+?)\s+for\s+${THREAT}\s*[?.!]*$`, 'i').exec(raw) ??
+          new RegExp(String.raw`^\s*(?:please\s+)?(?:can\s+you\s+)?(?:run|do|start)\s+${SCAN}\s+(?:on|of)\s+(.+?)\s*[?.!]*$`, 'i').exec(raw);
+        if (target) return plan(step('security.defenderScan', { path: tidy(target[1]!) }), 'defender-scan');
+        return null;
+      },
+    },
+
+    {
       name: 'systemReads',
       order: -10.19,
       questionSafe: ['firmware', 'security-status', 'process-info'],

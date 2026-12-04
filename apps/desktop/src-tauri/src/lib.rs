@@ -343,6 +343,7 @@ pub fn run() {
             catalog_system::process_details,
             catalog_system::firmware_info,
             catalog_system::security_status,
+            catalog_system::defender_scan,
             catalog_system::tool_versions,
             pc_health::live_metrics,
             pc_health::gpu_live,

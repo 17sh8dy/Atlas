@@ -1054,3 +1054,39 @@ stands, minus its item 2 first half (the checkpoint clock is now tested live):
 3. **For Brandon to decide:** refuse plan steps whose paths exploration never saw (would stop the invented-name plans);
    checkpoint elapsed time across a resume (total vs since resume).
 4. Ship steps only on Brandon's word, as before.
+
+## Session 2026-12-03
+
+- Committed the 2026-12-02 work as `65f6003` (Brandon OK'd). Nothing pushed.
+- Rebuilt the release app (`tauri build --no-bundle`, 4m 26s) and ran a real-app check (debug port 9222, storage.json
+  snapshot taken and restored, sandbox deleted afterwards). "make a file called notes.txt in <sandbox> that says buy
+  milk" made the file with the right contents (65 s, no card). Then "actually call it shopping.txt" renamed it (33 s, no
+  card): **the rename follow-up works in the real app.** Small wording issue: the first reply said "Added to notes.txt"
+  for a file that did not exist before. Still to check in the real app: the resume note and the resumed Plan First card.
+- Brandon started the independent tasks (`docs/eval-independent/TASKS.md`): 1 written ("complete pc audit"), split by
+  Claude with his OK into "pc specs file" (frozen set, checked against the real machine's specs) and the full audit as
+  a hand check in the real app (not frozen). About 14 more to go.
+- **To build (Brandon asked to add it to the 2.10 list, 2026-12-03): a Defender scan skill.** Today Atlas can only read
+  whether Defender real-time protection and the firewall are on (`catalog-system-skills.ts`), open the Windows Security
+  app (`app.open`) and open virustotal.com (`web.open`). New skill: start a Defender quick scan (and optionally a scan
+  of one folder or file) with Windows' own `MpCmdRun.exe -Scan`, report what it found, never remove or quarantine
+  anything itself (Defender's own handling only). Asks first (it is a long-running system action). Not planned:
+  uploading files or hashes to VirusTotal (needs an account key and sends file details to an outside service; if ever
+  added, ask every time). Must not be tuned against the independent tasks.
+- **Built (Brandon: "build it then commit"):** `security.defenderScan`. Native `defender_scan` (catalog_system.rs):
+  finds `MpCmdRun.exe` (Defender's `Platform\CurrentVersion` junction, else the newest platform copy, else Program
+  Files); no path = quick scan (`-ScanType 1`, Defender handles finds by its own settings, usually quarantine); a path =
+  `-ScanType 3 -File <p> -DisableRemediation` (report only), only inside the Allowed Folders, absolute, existing.
+  Limits 45 min (quick) / 60 min (path), then `-Scan -Cancel`; the emergency stop kills it like any supervised process.
+  An `hr = 0x…` failure is reported, never turned into "no threats". Skill: always asks, also in Do It +
+  (`ALWAYS_ASK_IN_DO_IT_PLUS`); the card says what Defender may do; "my downloads" etc. resolve via `knownFolder`;
+  the reply lists only what Defender reported. Grammar `defenderScan` ("scan my pc for viruses", "do a virus scan",
+  "scan my downloads for malware", "run a virus scan on <path>"; question-safe for "do a …"). Classified
+  `ProcessOrSystem` in the authz inventory. Real output format checked once with a report-only scan of a one-file
+  sandbox folder ("Scanning <path> found no threats.", exit 0). Not checked live: a scan that finds something (would
+  need the EICAR test file, which Defender would act on) and a quick scan in the real app. Skill-id baseline
+  regenerated (adds only: this skill plus 12 existing ids that were missing from it).
+- **Held-out caution:** Brandon's new independent task "investigate suspicious file" (written while this was being
+  built) overlaps with this skill. The skill was decided before that task existed and was not shaped by it; note it when
+  that task is measured.
+- Checks: engine 2920 passed / 12 skipped, web 423, Rust 591 passed / 41 ignored, typecheck 8/8, lint clean.

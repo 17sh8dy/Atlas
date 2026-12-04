@@ -219,6 +219,23 @@ export interface SecurityStatus {
   defenderRealtime: boolean | null;
   atlasElevated: boolean;
 }
+/** One thing a Microsoft Defender scan reported, and the files it named. */
+export interface DefenderThreat {
+  name: string;
+  files: string[];
+}
+/** The result of a Microsoft Defender scan run with Windows' own scanner. */
+export interface DefenderScan {
+  /** "quick", or the file or folder scanned. */
+  scope: string;
+  /** A file or folder scan is report-only: Defender changes nothing. */
+  reportOnly: boolean;
+  /** It ran past the time limit and was stopped. */
+  timedOut: boolean;
+  threats: DefenderThreat[];
+  /** Defender's own "Scanning … found …" line. */
+  summary: string | null;
+}
 /** What a control supports without the mouse or keyboard (UI Automation patterns). */
 export interface UiaCapabilities {
   name: string;
@@ -1261,6 +1278,8 @@ export interface Platform {
   firmwareInfo?(): Promise<FirmwareInfo>;
   /** Firewall, Defender and whether Atlas is elevated. Reads only. */
   securityStatus?(): Promise<SecurityStatus>;
+  /** A Microsoft Defender quick scan (no path) or a report-only scan of one file or folder inside the Allowed Folders. Never deletes or quarantines anything itself. */
+  defenderScan?(path?: string): Promise<DefenderScan>;
   /** CPU, memory, disks and the heaviest programs over about a second. Read-only. */
   liveMetrics?(): Promise<LiveMetrics>;
   /** GPU names, load and dedicated memory, when Windows has counters for it. Read-only. */
