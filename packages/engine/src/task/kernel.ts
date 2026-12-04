@@ -59,6 +59,11 @@ import { checkGraph, dependentsOf, nextReady, orderedSteps } from './graph';
 import type { TaskStore } from './store';
 import { CheckpointClock, checkpointLine, checkpointMessage, makeCheckpoint, withCheckpoint } from './checkpoint';
 
+/** The first line of a Plan First briefing (skills/universal-skill.ts): true when the plan is first shown. */
+export const PLAN_FIRST_LOOKED = 'Plan First: I looked around first (reading only) and nothing has been changed yet.';
+/** What replaces it on the card of a resumed plan that already finished some steps. */
+export const PLAN_FIRST_RESUMED = 'Plan First: picking this plan up where it stopped. Steps that already finished are not run again; the steps below are what is left.';
+
 export interface TaskHost {
   /** `Engine.run`: the validated executor. The only way a step does anything. */
   run(plan: Plan, io: EngineIO, extra: { approvedStep(step: PlanStep): boolean }): Promise<PlanOutcome>;
@@ -489,10 +494,14 @@ export class TaskKernel {
     }));
     if (!view.some((v) => v.consequential)) return { approved: true, keys: new Set() };
     const card = this.host.planApproval(view);
+    // A resumed plan with finished steps HAS changed things, so its card must not repeat "nothing has been changed yet"
+    // (seen in the live checkpoint run, 2026-12-02).
+    const started = task.steps.some((s) => s.status === 'done');
+    const briefing = task.briefing && started ? task.briefing.replace(PLAN_FIRST_LOOKED, PLAN_FIRST_RESUMED) : task.briefing;
     const yes = await io.confirm(
       card.question,
-      task.briefing ? `${task.briefing}\n\n${card.detail}` : card.detail,
-      task.brief ? { planBrief: task.brief, planSteps: card.detail } : undefined,
+      briefing ? `${briefing}\n\n${card.detail}` : card.detail,
+      task.brief ? { planBrief: started ? { ...task.brief, resumed: true } : task.brief, planSteps: card.detail } : undefined,
     );
     if (!yes) return { approved: false, keys: new Set() };
     return { approved: true, keys: new Set(pending.map((s) => fingerprintSteps([{ skill: s.skill, args: s.args }]))) };

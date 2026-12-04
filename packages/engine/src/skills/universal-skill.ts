@@ -13,7 +13,7 @@ import { createPhrasing, type Phrasing } from '../phrasing';
 import { runUniversalTask } from '../universal/loop';
 import type { AgentDeps, AgentRunSeed } from '../agent/loop';
 import { AgentRunRecorder, seedFrom, type AgentRunStore } from '../agent/run-state';
-import { describeTask } from '../task/kernel';
+import { describeTask, PLAN_FIRST_LOOKED } from '../task/kernel';
 
 /** A model's validated plan as a task the kernel can run (a linear chain: each step needs the one before). */
 /** The values of a step that say WHAT it acts on, short enough for a card line: what a person needs to catch a wrong file. */
@@ -30,7 +30,7 @@ export function stepTarget(args: Record<string, unknown>): string {
 
 export function taskPlanFromProposal(goal: string, plan: NonNullable<import('../agent/loop').AgentTaskReport['plan']>, looked: string[], labelOf: (skillId: string) => string | undefined = () => undefined): TaskPlan {
   const lines = [
-    'Plan First: I looked around first (reading only) and nothing has been changed yet.',
+    PLAN_FIRST_LOOKED,
     `Plan: ${plan.summary}`,
     ...(looked.length ? [`Looked at: ${looked.join('; ')}.`] : []),
     ...(plan.unknowns.length ? ['Not sure about:', ...plan.unknowns.map((u) => `  • ${u}`)] : []),

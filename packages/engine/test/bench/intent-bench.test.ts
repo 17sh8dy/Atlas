@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- research harness reading loose JSONL/Ollama records */
 /**
  * 2.11 intelligence-tier benchmark: MEASURE FIRST. Opt-in; does nothing unless ATLAS_BENCH_OLLAMA is set.
  *

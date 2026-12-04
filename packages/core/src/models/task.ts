@@ -112,6 +112,11 @@ export interface PlanBrief {
   looked: string[];
   /** What Atlas is not sure about: the assumptions the person approves with the plan. */
   unknowns: string[];
+  /**
+   * Set on the card of a resumed plan that already finished some steps: things HAVE changed, so the card must not say
+   * "nothing has been changed yet"; the steps it lists are what is left. Never stored on the task.
+   */
+  resumed?: boolean;
 }
 
 export interface TaskStep extends TaskStepSpec {

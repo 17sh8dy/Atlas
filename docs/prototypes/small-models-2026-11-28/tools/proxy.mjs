@@ -26,7 +26,7 @@ http.createServer((req, res) => {
       const r = await fetch('http://127.0.0.1:11434' + req.url, { method: req.method, headers: { 'content-type': 'application/json' }, body: req.method === 'GET' ? undefined : body, signal: AbortSignal.timeout(1_800_000) });
       const text = await r.text();
       if (j) {
-        let o = {}; try { o = JSON.parse(text); } catch {}
+        let o = {}; try { o = JSON.parse(text); } catch { /* not JSON: logged without counters */ }
         appendFileSync(log, JSON.stringify({ at: Date.now(), model: j.model, profile, status: r.status, ms: performance.now() - t0, chars, sharedPrefixChars: shared, tools: j.tools?.length ?? 0, schema: !!j.format, prompt_tokens: o.prompt_eval_count, cached_tokens: o.prompt_eval_cached_count, prompt_ms: (o.prompt_eval_duration ?? 0) / 1e6, gen_tokens: o.eval_count, gen_ms: (o.eval_duration ?? 0) / 1e6, load_ms: (o.load_duration ?? 0) / 1e6, done_reason: o.done_reason, error: o.error }) + '\n');
       }
       res.writeHead(r.status, { 'content-type': 'application/json' }); res.end(text);

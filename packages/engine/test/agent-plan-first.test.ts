@@ -229,4 +229,12 @@ describe('unresolvedArg', () => {
     expect(unresolvedArg({ path: 'logs\\b.log' })).toMatch(/full path/);
     expect(unresolvedArg({ destDir: 'Big' })).toMatch(/full path/);
   });
+
+  test('a stand-in inside a full path is still a stand-in (seen live: "…\\logs\\<file_path_from_search>")', async () => {
+    const { unresolvedArg } = await import('../src/agent/native');
+    expect(unresolvedArg({ from: 'C:\\Temp\\logs\\<file_path_from_search>', to: 'C:\\Temp\\Big' })).toMatch(/placeholder/);
+    expect(unresolvedArg({ destDir: 'D:\\Work\\<folder>\\Big' })).toMatch(/placeholder/);
+    // Only locations: angle brackets in other text are ordinary ("<html>" in a file's content).
+    expect(unresolvedArg({ path: 'D:\\Work\\index.html', content: '<html><body>hi</body></html>' })).toBeNull();
+  });
 });

@@ -68,7 +68,10 @@ export function makeCheckpoint(input: Omit<TaskCheckpoint, 'done' | 'unfinished'
 function hoursText(ms: number): string {
   const h = ms / 3_600_000;
   const rounded = Math.round(h * 2) / 2;
-  if (rounded < 1) return `${Math.max(1, Math.round(ms / 60_000))} minutes`;
+  if (rounded < 1) {
+    const m = Math.max(1, Math.round(ms / 60_000));
+    return `${m} minute${m === 1 ? '' : 's'}`;
+  }
   return `${rounded % 1 ? rounded.toFixed(1) : rounded} hour${rounded === 1 ? '' : 's'}`;
 }
 

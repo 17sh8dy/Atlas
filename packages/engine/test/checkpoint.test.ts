@@ -5,7 +5,7 @@
  * Time is injected, so nothing here waits two hours.
  */
 import { describe, expect, test } from 'vitest';
-import type { ExecutionMode, IntelligenceProvider, IntelligenceRegistry, Skill, SkillContext, Storage, TaskCheckpoint, TaskPlan } from '@atlas/core';
+import type { ExecutionMode, IntelligenceProvider, IntelligenceRegistry, PlanBrief, Skill, SkillContext, Storage, TaskCheckpoint, TaskPlan } from '@atlas/core';
 import { UNKNOWN_CAPABILITIES } from '@atlas/core';
 import { SkillRegistry } from '../src/skills/registry';
 import { Executor } from '../src/planner/executor';
@@ -15,7 +15,7 @@ import { AgentRunRecorder, AgentRunStore, describeRun, seedFrom } from '../src/a
 import { CHECKPOINT_EVERY_MS, CheckpointClock, checkpointMessage, makeCheckpoint } from '../src/task/checkpoint';
 import { Engine, BARE_CONTINUE, type EngineIO } from '../src/engine';
 import { Grammar } from '../src/planner/grammar';
-import { TaskKernel } from '../src/task/kernel';
+import { PLAN_FIRST_LOOKED, PLAN_FIRST_RESUMED, TaskKernel } from '../src/task/kernel';
 import { TaskStore } from '../src/task/store';
 
 const HOUR = 3_600_000;
@@ -214,7 +214,7 @@ describe('the task kernel (an approved Plan First plan)', () => {
   });
 
   /** An interrupted plan saved with a checkpoint: step a done, b and c (consequential) still to run. */
-  async function interruptedPlan(mode: ExecutionMode, withCheckpoint = true) {
+  async function interruptedPlan(mode: ExecutionMode, withCheckpoint = true, briefing?: string, brief?: PlanBrief) {
     const ran: string[] = [];
     const registry = new SkillRegistry({ capabilities: () => [] });
     const step = (id: string, risk: 'safe' | 'confirm'): Skill => ({ id, label: `Step ${id}`, domain: 'x', description: id, risk, params: {}, async run() { ran.push(id); return { ok: true, message: `${id} done` }; } });
@@ -235,13 +235,34 @@ describe('the task kernel (an approved Plan First plan)', () => {
         { id: 'c', skill: 'x.c', args: {}, label: 'Step x.c', status: 'pending', attempts: 0, safeToRepeat: false, dependsOn: ['b'] },
       ],
       ...(withCheckpoint ? { checkpoints: [makeCheckpoint({ at: 1, elapsedMs: 2 * HOUR, done: ['Step x.a'], unfinished: ['Step x.b', 'Step x.c'], next: 'Step x.b' })] } : {}),
+      ...(briefing ? { briefing } : {}),
+      ...(brief ? { brief } : {}),
     });
     const kernel = new TaskKernel({ host: engine.taskHost(), store, skills: registry, now: () => 3, sleep: async () => {} });
     const events: string[] = [];
-    const io: EngineIO = { say: (s) => events.push(`say: ${s}`), confirm: async (q) => (events.push(`card: ${q}`), true) };
+    const details: string[] = [];
+    const extras: unknown[] = [];
+    const io: EngineIO = { say: (s) => events.push(`say: ${s}`), confirm: async (q, d, extra) => (events.push(`card: ${q}`), details.push(d ?? ''), extras.push(extra), true) };
     const task = await kernel.resume('stopped', io, {});
-    return { ran, events, task };
+    return { ran, events, task, details, extras };
   }
+
+  test('Plan First: a resumed card does not say "nothing has been changed yet" once steps have finished', async () => {
+    const brief: PlanBrief = { summary: 'tidy the reports', looked: ['files.list'], unknowns: [] };
+    const { details, extras, task } = await interruptedPlan('planFirst', true, `${PLAN_FIRST_LOOKED}\nPlan: tidy the reports`, brief);
+    expect(details).toHaveLength(1);
+    expect(details[0]).not.toContain('nothing has been changed yet');
+    expect(details[0]).toContain(PLAN_FIRST_RESUMED);
+    expect(details[0]).toContain('Plan: tidy the reports');
+    // The app's structured card is told too (it draws its own first line), and the saved task is not changed by it.
+    expect((extras[0] as { planBrief?: PlanBrief }).planBrief).toEqual({ ...brief, resumed: true });
+    expect(task.brief).toEqual(brief);
+  });
+
+  test('a short stretch is said as "1 minute", not "1 minutes"', () => {
+    expect(checkpointMessage('g', makeCheckpoint({ at: 0, elapsedMs: 3000 }))).toMatch(/for 1 minute\./);
+    expect(checkpointMessage('g', makeCheckpoint({ at: 0, elapsedMs: 20 * 60_000 }))).toMatch(/for 20 minutes\./);
+  });
   const NOTE = /^say: Picking up “tidy the reports” where it stopped\. At the last checkpoint, 1 thing done; still to do then: Step x\.b; Step x\.c; next: Step x\.b\. Steps that already finished are not run again\.$/;
 
   test('Plan First: resuming says the last checkpoint right before the plan card (one card), and runs only what was left', async () => {

@@ -429,7 +429,11 @@ function EntryView({
 function PlanBriefBlock({ brief, steps }: { brief: NonNullable<Entry['planBrief']>; steps: string }) {
   return (
     <div className="mt-2 space-y-2 text-xs">
-      <p className="text-foreground-subtle">I looked around first, reading only. Nothing has been changed yet.</p>
+      <p className="text-foreground-subtle">
+        {brief.resumed
+          ? 'Picking this plan up where it stopped. Steps that already finished are not run again; the steps below are what is left.'
+          : 'I looked around first, reading only. Nothing has been changed yet.'}
+      </p>
       {brief.summary && <p className="text-foreground">{brief.summary}</p>}
       {brief.looked.length > 0 && (
         <details className="text-foreground-subtle">

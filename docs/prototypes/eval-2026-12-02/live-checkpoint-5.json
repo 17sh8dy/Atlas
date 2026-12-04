@@ -1,0 +1,115 @@
+{
+  "checkpointMs": 3000,
+  "moveMs": 1500,
+  "runSeconds": 4.537,
+  "resumeSeconds": 4.535,
+  "stopped": {
+    "status": "interrupted",
+    "steps": [
+      "s1 done",
+      "s2 done",
+      "s3 done",
+      "s4 uncertain (was in progress when it stopped, so I can’t tell whether it happened)",
+      "s5 pending",
+      "s6 pending"
+    ],
+    "checkpoints": [
+      {
+        "at": 1796262027779,
+        "elapsedMs": 3017,
+        "done": [
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\a.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big",
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\b.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big"
+        ],
+        "current": "about to run “Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big”",
+        "unfinished": [
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big",
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\d.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big",
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\e.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big",
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\f.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big"
+        ],
+        "decisions": [],
+        "discoveries": [
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\a.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved a.log.",
+          "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\b.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved b.log."
+        ],
+        "blockers": [],
+        "next": "Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big"
+      }
+    ]
+  },
+  "decisions": {
+    "s4": "retry"
+  },
+  "resumedStatus": "done",
+  "resumedCheckpoints": 2,
+  "movesBeforeResume": 4,
+  "movesOnResume": 3,
+  "afterStop": [
+    "Big/a.log",
+    "Big/b.log",
+    "Big/c.log",
+    "Big/readme.md",
+    "logs/d.log",
+    "logs/e.log",
+    "logs/f.log",
+    "logs/g.log",
+    "logs/h.log",
+    "notes.md"
+  ],
+  "after": [
+    "Big/a.log",
+    "Big/b.log",
+    "Big/c.log",
+    "Big/d.log",
+    "Big/e.log",
+    "Big/f.log",
+    "Big/readme.md",
+    "logs/g.log",
+    "logs/h.log",
+    "notes.md"
+  ],
+  "events": [
+    "run card: ⚠️ Run this plan? — Plan First: I looked around first (reading only) and nothing has been changed yet. Plan: Move the six logs over 1 KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs into C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big Looked at: files.list. 1. ⚠ Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\a.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\",
+    "run say: Moved a.log.",
+    "run say: Moved b.log.",
+    "run say: ⏱ I've been working on “move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs that is bigger than 1 KB into the fo…” for 1 minutes.\n\nDone so far:\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\a.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\b.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n\nI'm currently about to run “Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big”.\n\nStill to do:\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\d.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\e.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\f.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n\nFound out:\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\a.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved a.log.\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\b.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved b.log.\n\nNext: Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big.\n\nI've saved the progress and can continue from this exact point. I'm carrying on now; Stop or F8 ends it.",
+    "run say: Moved c.log.",
+    "resume say: Picking up “move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs that is bigger th” where it stopped. At the last checkpoint, 2 things done; still to do then: Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big; Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\d.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big; Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\e.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big; next: Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big. Steps that already finished are not run again.",
+    "resume card: ⚠️ Run this plan? — Plan First: I looked around first (reading only) and nothing has been changed yet. Plan: Move the six logs over 1 KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs into C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big Looked at: files.list. 1. ⚠ Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\d.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\",
+    "resume say: Moved d.log.",
+    "resume say: Moved e.log.",
+    "resume say: ⏱ I've been working on “move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs that is bigger than 1 KB into the fo…” for 1 minutes.\n\nDone so far:\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\a.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\b.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\d.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\e.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n\nI'm currently about to run “Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\f.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big”.\n\nStill to do:\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\f.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big\n\nFound out:\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\c.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved c.log.\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\d.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved d.log.\n• Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\e.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big: Moved e.log.\n\nNext: Move — C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\logs\\f.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-ZwkdZJ\\Big.\n\nI've saved the progress and can continue from this exact point. I'm carrying on now; Stop or F8 ends it.",
+    "resume say: Moved f.log."
+  ],
+  "checks": [
+    {
+      "name": "run 1: exactly one card (the plan); the checkpoints added none",
+      "pass": true
+    },
+    {
+      "name": "run 1: at least one checkpoint said between steps",
+      "pass": true
+    },
+    {
+      "name": "stop: the task is interrupted, with its checkpoint(s) saved, and 3 moves done",
+      "pass": true
+    },
+    {
+      "name": "stop: exactly the finished moves happened on disk",
+      "pass": true
+    },
+    {
+      "name": "resume: says the last checkpoint right before its one card",
+      "pass": true
+    },
+    {
+      "name": "resume: ran only the moves that were left (none repeated)",
+      "pass": true
+    },
+    {
+      "name": "finished: the big logs are in Big; the small ones and notes.md untouched",
+      "pass": true
+    }
+  ]
+}

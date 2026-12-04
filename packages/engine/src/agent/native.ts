@@ -152,7 +152,10 @@ const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\|[\\/]|~[\\/])/;
 export function unresolvedArg(args: SkillArgs): string | null {
   for (const [key, value] of Object.entries(args)) {
     if (typeof value !== 'string') continue;
-    if (PLACEHOLDER.test(value)) return `"${key}" is a placeholder (“${value.slice(0, 60)}”), not a real value. A plan is fixed: read the real one first and use it exactly`;
+    // A location may hide a stand-in INSIDE a real-looking path ("D:\logs\<file_path_from_search>", seen live 2026-12-02).
+    // Windows never allows < or > in a path, so in a location they are always a stand-in; elsewhere ("<html>" in a file's
+    // content) they are left alone.
+    if (PLACEHOLDER.test(value) || (LOCATION_PARAM.test(key) && /[<>]/.test(value))) return `"${key}" is a placeholder (“${value.slice(0, 60)}”), not a real value. A plan is fixed: read the real one first and use it exactly`;
     if (LOCATION_PARAM.test(key) && value.trim() && !ABSOLUTE.test(value.trim())) return `"${key}" must be a full path, not “${value.slice(0, 60)}”. Use the complete path exactly as you saw it`;
   }
   return null;

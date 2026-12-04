@@ -998,3 +998,59 @@ for `vetStandIn` (`h-sort-two`). It is still run, but a clean measure of "more u
 `ATLAS_EVAL_OLLAMA=http://127.0.0.1:11434 ATLAS_EVAL_MODEL=qwen3.5:9b ATLAS_EVAL_OUT=<file>.json` (optional
 `ATLAS_EVAL_ONLY=<ids>`) and `pnpm --filter "./packages/engine" exec vitest run test/eval/eval.test.ts -t "every task"`.
 About 7–8 minutes per full run.
+
+## Session 2026-12-02 (Brandon: "commit, then keep going"; nothing pushed, tagged or released)
+
+**Committed first (Brandon's OK):** `cbbf913` (2.11 small-model research report, measurements, raw data and scripts) and
+`de1aab0` (the 2026-11-25 `bench-2.11` intent benchmark harness and data, unchanged; all 20 files matched their recorded
+SHA-256s; the test skips unless `ATLAS_BENCH_OLLAMA` / `ATLAS_BENCH_PHASE` is set).
+
+**Resume point item 2: live test of the checkpoint clock, scaled down.** New opt-in `test/eval/live-checkpoint.test.ts`
+(`ATLAS_EVAL_CHECKPOINT=1`): an approved Plan First plan (six moves) through the real engine and the real TaskKernel on
+the sandboxed file skills, with real timers; checkpoint every 3 s instead of two hours, each move slowed to 1.5 s; stop
+(`engine.halt()`) while the 4th move starts; then a NEW kernel on the same task store (a restart) and `resume`. Result: all
+7 checks pass (`docs/prototypes/eval-2026-12-02/live-checkpoint-5.json`, `-6.json` after the fixes below): a checkpoint is
+said between steps and adds no card; stop leaves the task interrupted with its checkpoint saved and exactly 3 files moved;
+the in-flight move is "uncertain" (not safe to repeat) and runs again only on the person's "retry"; resuming says the last
+checkpoint right before its ONE card, runs only the 3 moves left (none repeated), and the end state is right.
+
+Why the plan in that test is fixed and not from the model: with qwen3.5:9b live, Plan First never got a usable plan for
+this kind of request (records `live-checkpoint-1..4.json`). (1) "every text file into a new folder" exhausted its
+exploration trying `files.createFolder`, which exploration does not offer (the known `pf-every-txt-into-folder` failure;
+`live-phase3` today: 3/4, that case failing the same way). (2) A request that names every file is planned in one shot by the
+engine and never reaches the kernel. (3) "every log over 1 KB" produced an approved plan whose move was
+`…\logs\<file_path_from_search>`. (4) After fix 1 below, it produced invented names (`…\logs\file1.log`). Each failed on its
+first move with nothing changed, so it fails safe, but Plan First plan quality with 9B stays not reliable (as 2026-11-07
+said). Not fixed: a plan step's path that exploration never saw could be refused like a placeholder; that is a design
+change for Brandon to decide.
+
+**Fixed (with tests):**
+1. `unresolvedArg` (agent/native.ts): a stand-in INSIDE a full path ("D:\logs\<file_path_from_search>") passed, because
+   the placeholder rule only matched a whole value. In a location argument `<` or `>` now always means a stand-in (Windows
+   never allows them in a path); other arguments ("<html>" in content) are untouched.
+2. A resumed Plan First card said "I looked around first (reading only) and nothing has been changed yet" after three
+   files had been moved. The kernel now replaces that line once any step is done (`PLAN_FIRST_LOOKED` /
+   `PLAN_FIRST_RESUMED`, task/kernel.ts), and tells the app's structured card (`PlanBrief.resumed`, which
+   `Transcript.tsx` shows as "Picking this plan up where it stopped…"); the saved task is not changed.
+3. Checkpoint wording "for 1 minutes" → "for 1 minute" (only reachable under 30 minutes, so tests and very early saves).
+
+**Noticed, not changed:** after a resume the checkpoint clock restarts, so a checkpoint two hours into the resumed run says
+"for 2 hours" even if the task had worked longer before the stop. The grammar's one-shot Plan First card for a named-files
+move lists "⚠ Move" eight times without each file (the kernel's card shows targets; this one does not).
+
+**Also:** lint was red after the two research commits (the measurement scripts and the bench test): prototype `.mjs`
+scripts now get Node globals like build scripts (eslint.config.mjs), one empty `catch` filled, and the bench test has a
+file-level `no-explicit-any` allowance. **Checks:** engine 2913 passed / 12 skipped, web 423 passed, typecheck 8/8, lint
+clean.
+
+## RESUME POINT — end of session 2026-12-02. Read this first next time.
+
+The 2026-12-02 changes above are NOT committed yet (staged, waiting for Brandon's OK); nothing pushed. The 2026-11-21/22 list still
+stands, minus its item 2 first half (the checkpoint clock is now tested live):
+1. **Brandon: independent tasks** (`docs/eval-independent/TASKS.md`, unchanged since 2026-11-17): still the main thing
+   between here and shipping.
+2. **Claude, while waiting:** look at rename follow-ups, the resume note and the new resumed plan card in the real app
+   (scripts/e2e, WebView2 port 9222, snapshot/restore storage.json first).
+3. **For Brandon to decide:** refuse plan steps whose paths exploration never saw (would stop the invented-name plans);
+   checkpoint elapsed time across a resume (total vs since resume).
+4. Ship steps only on Brandon's word, as before.
