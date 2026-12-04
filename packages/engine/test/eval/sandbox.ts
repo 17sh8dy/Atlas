@@ -14,7 +14,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import type { CapabilityName, DevSystem, DevTool, FindFilesQuery, Platform, ProjectInfo, ToolResult, WebPage, WebSearchResult } from '@atlas/core';
+import type { CapabilityName, DevSystem, DevTool, FindFilesQuery, InstalledApp, KnownFolder, Platform, ProjectInfo, Specs, SystemSnapshot, ToolResult, WebPage, WebSearchResult } from '@atlas/core';
 import { diskPlatform } from '../helpers/disk-platform';
 
 export interface FixturePage {
@@ -30,6 +30,20 @@ export interface SandboxOptions {
   web?: FixturePage[];
   /** Every search and page read fails, as when offline or the site is down. */
   offline?: boolean;
+  /**
+   * Known folders ("my desktop", "my downloads") as sandbox-relative folders ('' = the root). Unlisted ones are
+   * not available, so a request about them cannot reach the real folder.
+   */
+  knownFolders?: Partial<Record<KnownFolder, string>>;
+  /** A fixed, made-up machine for requests that read the PC (specs, drives, installed programs). */
+  machine?: FixtureMachine;
+}
+
+/** What a "read this PC" skill sees in the sandbox. Fixed values, so an answer can be checked against them. */
+export interface FixtureMachine {
+  specs: Specs;
+  snapshot: SystemSnapshot;
+  installed: InstalledApp[];
 }
 
 export interface Sandbox {
@@ -97,7 +111,28 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
 
   const web = options.web ?? [];
   const extra = {
-    capabilities: async (): Promise<CapabilityName[]> => ['fs', 'files', 'storage', 'network', 'devtools'],
+    capabilities: async (): Promise<CapabilityName[]> => ['fs', 'files', 'storage', 'network', 'devtools', ...(options.machine ? (['system', 'apps'] as CapabilityName[]) : [])],
+    // Only when a task maps known folders, so the older sets see the same platform as before.
+    ...(options.knownFolders
+      ? {
+          knownFolder: async (id: KnownFolder) => {
+            const rel = options.knownFolders?.[id];
+            if (rel === undefined) throw new Error(`The ${id} folder isn't available here.`);
+            const full = rel ? join(root, ...rel.split('/')) : root;
+            mkdirSync(full, { recursive: true });
+            return full;
+          },
+        }
+      : {}),
+    ...(options.machine
+      ? {
+          hardwareSpecs: async () => options.machine!.specs,
+          systemInfo: async () => options.machine!.snapshot,
+          installedSoftware: async () => options.machine!.installed,
+          // The Start-menu list: the same programs, never launched (`openApp` is not offered).
+          listApps: async () => options.machine!.installed.map((a, i) => ({ id: `app-${i}`, name: a.name, target: `fixture:${a.name}` })),
+        }
+      : {}),
     readTextFile: async (p: string) => {
       const full = inside(p);
       if (!existsSync(full)) throw new Error(`No such file: ${p}`);

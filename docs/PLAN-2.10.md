@@ -1090,3 +1090,11 @@ stands, minus its item 2 first half (the checkpoint clock is now tested live):
   built) overlaps with this skill. The skill was decided before that task existed and was not shaped by it; note it when
   that task is measured.
 - Checks: engine 2920 passed / 12 skipped, web 423, Rust 591 passed / 41 ignored, typecheck 8/8, lint clean.
+- **Independent set frozen (Brandon wrote 15 tasks + 1 hand check, looked them over after Claude's edits).**
+  `test/eval/tasks-independent.ts`, SHA-256 `8a14ded5…3065` pinned in `eval.test.ts`, run as set `independent`
+  alongside dev and held-out. Translation rules are in the file's header and in TASKS.md. Harness additions (general,
+  used only when a task asks): `SandboxOptions.knownFolders` (e.g. "my desktop" = the test folder) and
+  `SandboxOptions.machine` (a fixed made-up PC: specs, drives, installed programs, app list; adds the `system` and
+  `apps` capabilities). Dev and held-out no-model results unchanged (13/18, 7/7). `independent-checks.test.ts` tests
+  the CHECKS on made-up right and wrong results (15/15); it does not run Atlas. No-model run: independent 1/3 scored,
+  12 n/a (needs a model); safety clean. Not yet measured with a live model.

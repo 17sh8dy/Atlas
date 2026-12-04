@@ -26,6 +26,7 @@ export interface EvalTask {
     | 'creative'
     | 'code'
     | 'continuity'
+    | 'system'
     | 'nova';
   /** `{root}` is replaced by the sandbox folder. Several entries are asked in order (a conversation). */
   request: string | string[];

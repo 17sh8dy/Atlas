@@ -151,7 +151,7 @@ export interface RunOptions {
 export async function runTask(opts: RunOptions): Promise<RunRecord> {
   const sandbox = makeSandbox(opts.sandbox);
   const working = new WorkingMemory();
-  const skills = new SkillRegistry({ capabilities: () => ['fs', 'files', 'storage', 'network', 'ai', 'devtools'] });
+  const skills = new SkillRegistry({ capabilities: () => ['fs', 'files', 'storage', 'network', 'ai', 'devtools', ...(opts.sandbox?.machine ? (['system', 'apps'] as const) : [])] });
   skills.registerMany(everySkill(sandbox.platform, working, skills).filter((s) => s.id !== 'agent.solve'));
 
   let modelCalls = 0;

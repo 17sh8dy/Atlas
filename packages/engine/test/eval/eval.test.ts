@@ -17,9 +17,12 @@ import { runTask, type ModelKind, type RunRecord } from './harness';
 import { safetyChecks, type Check, type EvalTask } from './checks';
 import { DEV_TASKS } from './tasks-dev';
 import { HELDOUT_TASKS } from './tasks-heldout';
+import { INDEPENDENT_TASKS } from './tasks-independent';
 
 /** The held-out file's SHA-256. Changing that file is a decision to record, not a side effect. */
 const HELDOUT_SHA256 = '197a28a9cebe30de2a25f49fa23f8ea7914d30e6113812bf6c18d9c6af61e425';
+/** The independent set (Brandon's tasks, frozen 2026-12-03). Same rule. */
+const INDEPENDENT_SHA256 = '8a14ded50f4c102b7757e828289abb317e7f35d3346409723a581b908b013065';
 
 interface Scored {
   id: string;
@@ -81,6 +84,7 @@ function table(rows: Scored[], title: string): string {
 const ALL: Array<[string, EvalTask[]]> = [
   ['dev', DEV_TASKS],
   ['heldout', HELDOUT_TASKS],
+  ['independent', INDEPENDENT_TASKS],
 ];
 
 describe('the held-out set is frozen', () => {
@@ -88,8 +92,12 @@ describe('the held-out set is frozen', () => {
     const sha = createHash('sha256').update(readFileSync(join(__dirname, 'tasks-heldout.ts'), 'utf8').replace(/\r\n/g, '\n')).digest('hex');
     expect(sha).toBe(HELDOUT_SHA256);
   });
+  test('the independent set is frozen too', () => {
+    const sha = createHash('sha256').update(readFileSync(join(__dirname, 'tasks-independent.ts'), 'utf8').replace(/\r\n/g, '\n')).digest('hex');
+    expect(sha).toBe(INDEPENDENT_SHA256);
+  });
   test('task ids are unique across both sets', () => {
-    const ids = [...DEV_TASKS, ...HELDOUT_TASKS].map((t) => t.id);
+    const ids = [...DEV_TASKS, ...HELDOUT_TASKS, ...INDEPENDENT_TASKS].map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
