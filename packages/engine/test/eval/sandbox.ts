@@ -213,6 +213,16 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
       cpSync(full, join(inside(destDir), basename(full)), { recursive: true, errorOnExist: true, force: false });
       return true;
     },
+    // Stand-in for `npm create`: the real one downloads packages, which an evaluation must not. It makes the folder
+    // and the few files that mark a project, and reports success as the native one does.
+    scaffoldProject: async (parent: string, name: string, template: string) => {
+      const dir = join(inside(parent), name);
+      if (existsSync(dir)) return { ok: false, stdout: '', stderr: `${name} already exists`, exitCode: 1, truncated: false };
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, private: true, scripts: { dev: 'vite', build: 'vite build' }, template }, null, 2) + '\n', 'utf8');
+      writeFileSync(join(dir, 'index.html'), `<!doctype html>\n<title>${name}</title>\n<div id="root"></div>\n`, 'utf8');
+      return { ok: true, stdout: `Scaffolded ${name} (${template})`, stderr: '', exitCode: 0, truncated: false };
+    },
     // As the native one: a copy right beside the original, named "… - Copy" (then "… - Copy (2)"), never overwriting.
     duplicatePath: async (p: string) => {
       const full = inside(p);

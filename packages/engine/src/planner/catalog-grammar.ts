@@ -373,6 +373,9 @@ export function createCatalogGrammar(): GrammarRule[] {
         const target = tidy(m[1]!);
         // "duplicate" with nothing to point at, or a thing that isn't a file (a line, a tab…).
         if (!target || /^(?:this|that|it|line|tab|window|the\s+line|(?:my\s+|the\s+)?(?:screens?|displays?|monitors?|desktop|pc|computer))$/i.test(target)) return null;
+        // More than "copy this": a second sentence or a destination ("…? Put it in a folder called Backups next to
+        // the original") is not a plain duplicate, and a copy beside the original would ignore what was asked. The planner takes it.
+        if (/[.?!]\s+\S|\b(?:put|place|save|store|move)\s+(?:it|them|that|this)\b|\bnext\s+to\b|\b(?:into|inside)\b|\bin\s+(?:a|the)\s+(?:new\s+)?(?:folder|directory)\b/i.test(target)) return null;
         return plan(step('files.duplicate', { target }), 'files-duplicate');
       },
     },

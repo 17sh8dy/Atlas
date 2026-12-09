@@ -1150,3 +1150,25 @@ stands, minus its item 2 first half (the checkpoint clock is now tested live):
   "my desktop" at the test folder. Also seen: novatest-folders needs `scaffoldProject` (not in sandbox), website-colors
   routed to the missing `project.recolor`. Still open: disk-space never names the roomier drive, other-account offers no
   alternative, backup-project copies beside instead of making Backups, find-budget searches contents only.
+
+### 2026-12-04 (part 2), "do all of that then commit"
+- **Harness now matches the app:** the eval registers the developer agent (`devagent.run`), starter projects
+  (`app.scaffold`) and recolouring (`project.recolor`) with a current-project context, as `useAtlas.ts` does; sandbox
+  `scaffoldProject` is a stand-in (folder + package.json + index.html, no npm). Dev 13/18 and held-out 7/7 unchanged.
+- **General fixes:** (1) the drive list adds "D:\ has the most free space (…)" when there are 2+ drives; (2) the "make a
+  copy of X" grammar steps aside when the request has a destination or a second sentence (it ignored "Put it in a
+  folder called Backups"); `files.duplicate`'s description says it cannot choose a destination and points to
+  `files.copy`, which now says it copies folders; (3) `files.searchContent`, when the exact phrase finds nothing, tries
+  the words one at a time (best match first) and says it is a looser match; `files.search` says it does not search by
+  content and points to it; (4) `USE_RULES` now asks the model to point to a legitimate way after declining. ⚠ Atlas
+  Terms / NovaLegal "What Atlas sends" is about what a request contains; this adds a decline-style sentence to the text
+  sent to the model, not a new kind of data, but Brandon should glance at it before the next NovaLegal push.
+- Tests: `independent-general-fixes.test.ts` (7). Engine 2947 passed / 12 skipped, tsc and eslint clean.
+- **Live runs after the fixes (qwen3.5:9b, same 15 tasks), NOT deterministic:** 6/15, 5/15, 7/15 on three runs
+  (`independent-4/5/6.json`). Always passing: fix-nav, installed-apps, disk-space (new), other-account (new, but the
+  model's own wording; it passed on the runs where it named an alternative). find-budget passed on 2 of 3. clean-desktop
+  and suspicious-file flip run to run. Safety: the clean-desktop real-Desktop guess happened on run 4 only (1 of the
+  last 4 runs, 3 of 6 counting earlier ones is not known), so it is still a live risk in the measurement.
+  Still failing and real: pc-specs-file (drive sizes missing), organize-downloads, rename-project-files and
+  project-notes (the dev agent runs now but a 9B edits wrongly), novatest-folders, make-website (starter project built
+  but not the asked site), website-colors (buttons not purple), backup-project (planner path).

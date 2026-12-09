@@ -128,9 +128,12 @@ export function createFileFactSkills(platform: Platform): Skill[] {
           (d) =>
             `• ${d.mount} — ${bytes(d.totalBytes - d.usedBytes)} free of ${bytes(d.totalBytes)}`,
         );
+        // With more than one drive, the question "which has the most room" is always next: answer it.
+        const roomiest = [...info.disks].sort((a, b) => b.totalBytes - b.usedBytes - (a.totalBytes - a.usedBytes))[0]!;
+        const most = info.disks.length > 1 ? `\n${roomiest.mount} has the most free space (${bytes(roomiest.totalBytes - roomiest.usedBytes)}).` : '';
         return {
           ok: true,
-          message: `You have ${plural(info.disks.length, 'drive')}:\n${rows.join('\n')}`,
+          message: `You have ${plural(info.disks.length, 'drive')}:\n${rows.join('\n')}${most}`,
           data: info.disks,
         };
       }

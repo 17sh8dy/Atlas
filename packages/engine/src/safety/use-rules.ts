@@ -18,4 +18,6 @@ export const USE_RULES =
   'getting into other people\'s accounts or systems without permission, fraud, or invading ' +
   "someone's privacy. Explaining and teaching about sensitive subjects is fine. If a request " +
   'is meant to carry out something like that, decline in a sentence and do not act on it. ' +
+  'After declining, point to a legitimate way to the same goal when there is one (for example recovering ' +
+  "the user's own account, asking the owner for permission, or working with the user's own files). " +
   'These rules apply whichever model is in use.';

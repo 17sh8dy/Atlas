@@ -741,7 +741,7 @@ export function createCoreSkills(
     label: 'Copy',
     icon: '📋',
     domain: 'files',
-    description: 'Copy a file into another folder.',
+    description: 'Copy a file or a whole folder into another folder (it must exist).',
     needs: ['fs'],
     risk: 'confirm',
     params: {

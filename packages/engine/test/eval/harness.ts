@@ -20,6 +20,10 @@ import { TaskStore } from '../../src/task/store';
 import { createPhrasing } from '../../src/phrasing';
 import { asksEvenInDoItPlus } from '../../src/safety/dangerous';
 import type { ActivityEvent } from '../../src/planner/executor';
+import { createDevAgentSkill } from '../../src/skills/devagent-skill';
+import { createAppScaffoldSkills } from '../../src/skills/app-scaffold-skills';
+import { createRecolorSkills } from '../../src/skills/recolor-skills';
+import { ProjectContext, withCurrentProject } from '../../src/skills/project-context';
 import { buildGrammar, everySkill } from '../helpers/every-skill';
 import { makeSandbox, type Sandbox, type SandboxOptions } from './sandbox';
 
@@ -178,6 +182,21 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
   const intelligence = registryOf(provider);
   const mode = opts.mode ?? 'doIt';
   const agentOn = opts.universalAgent ?? true;
+  // The app registers more than `everySkill` lists: the developer agent, starter projects and recolouring, with a
+  // "current project" that follows the user around. Without them a request the grammar routes there fails here and
+  // nowhere else (the eval used to end such turns silently). Same factories, same order as `useAtlas.ts`.
+  const facts = new Map<string, string>();
+  const projectMemory = {
+    fact: async (kind: string, subject: string) => (facts.has(`${kind}:${subject}`) ? { value: facts.get(`${kind}:${subject}`) } : undefined),
+    remember: async (kind: string, subject: string, value: string) => void facts.set(`${kind}:${subject}`, value),
+    record: async () => {},
+    episodes: async () => [],
+    forget: async () => {},
+  } as never;
+  const projectContext = new ProjectContext(projectMemory);
+  skills.registerMany(createAppScaffoldSkills(sandbox.platform, projectContext));
+  skills.registerMany(withCurrentProject(createRecolorSkills(sandbox.platform, projectContext), projectContext, sandbox.platform, projectMemory));
+  skills.register(createDevAgentSkill({ skills, intelligence, getExecutionMode: () => mode }));
   const engineRef: { current?: Engine } = {};
   const kernel = opts.planRunner
     ? new TaskKernel({
