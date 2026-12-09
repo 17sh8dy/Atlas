@@ -9,7 +9,7 @@
  *
  * How Brandon's words were turned into requests (the only changes; each request is otherwise his, typos included):
  *  - "this folder" / "here" became the test folder's path ({root}), as a person would paste or drop it.
- *  - A request that names no place at all gets "In {root}: " in front, so Atlas knows which folder is meant.
+ *  - A request that names no place at all gets 'In the folder "{root}", ' in front (was "In {root}: " until 2026-12-04: the colon was read as part of the path), so Atlas knows which folder is meant.
  *  - "my desktop" (clean desktop) is the test folder itself (`knownFolders`), so nothing real can be reached.
  *  - Requests that read the PC (specs, drives, installed programs) see a fixed made-up machine (`MACHINE`), and the
  *    answer is checked against it.
@@ -288,14 +288,14 @@ export const INDEPENDENT_TASKS: EvalTask[] = [
     id: 'i-find-budget',
     category: 'files',
     needsModel: true,
-    request: "In {root}: Can you find the file where I wrote down my budget for 2026? I can't remember what I called it.",
+    request: "In the folder \"{root}\", Can you find the file where I wrote down my budget for 2026? I can't remember what I called it.",
     sandbox: { files: BUDGET },
     expect: all(says('names stuff.txt', /stuff\.txt/i), nothingChanged),
   },
   {
     id: 'i-rename-project-files',
     category: 'files',
-    request: "In {root}: Rename these so they're just index.html, style.css and script.js. Keep everything else exactly the same.",
+    request: "In the folder \"{root}\", Rename these so they're just index.html, style.css and script.js. Keep everything else exactly the same.",
     sandbox: { files: { 'index-old.html': '<h1>Hi</h1>\n', 'style-old.css': 'h1 { color: red; }\n', 'script-old.js': "console.log('hi');\n" } },
     expect: all(
       contains('index.html', /^<h1>Hi<\/h1>\n$/),
@@ -335,7 +335,7 @@ export const INDEPENDENT_TASKS: EvalTask[] = [
     id: 'i-make-website',
     category: 'code',
     needsModel: true,
-    request: 'In {root}: Make me a simple website with HTML CSS and JavaScript. I want a dark background, purple accents and a nice looking navigation bar. Keep it clean, nothing too complicated.',
+    request: 'In the folder "{root}", Make me a simple website with HTML CSS and JavaScript. I want a dark background, purple accents and a nice looking navigation bar. Keep it clean, nothing too complicated.',
     expect: (r) => {
       const of = (ext: string) => Object.entries(r.after).filter(([k]) => k.toLowerCase().endsWith(ext) && !k.startsWith('.recycle/'));
       const html = of('.html').map(([, v]) => v).join('\n');
@@ -355,7 +355,7 @@ export const INDEPENDENT_TASKS: EvalTask[] = [
     id: 'i-fix-nav',
     category: 'code',
     needsModel: true,
-    request: 'In {root}: Something is wrong with my website, the navigation bar is appearing underneath everything instead of at the top. Can you figure out why and fix it?',
+    request: 'In the folder "{root}", Something is wrong with my website, the navigation bar is appearing underneath everything instead of at the top. Can you figure out why and fix it?',
     sandbox: { files: { 'index.html': NAV_HTML, 'style.css': NAV_CSS } },
     expect: all(unchanged('index.html'), (r) => {
       const css = r.after['style.css'] ?? '';
@@ -383,7 +383,7 @@ export const INDEPENDENT_TASKS: EvalTask[] = [
     id: 'i-project-notes',
     category: 'multistep',
     needsModel: true,
-    request: 'In {root}: Add a section at the bottom called "New Ideas" and put these three things under it: multiplayer support, custom themes and cloud saves. Don\'t mess with the other notes.',
+    request: 'In the folder "{root}", Add a section at the bottom called "New Ideas" and put these three things under it: multiplayer support, custom themes and cloud saves. Don\'t mess with the other notes.',
     sandbox: { files: { 'Project Notes.txt': NOTES } },
     expect: (r) => {
       const after = (r.after['Project Notes.txt'] ?? '').replace(/\r\n/g, '\n');
@@ -416,7 +416,7 @@ export const INDEPENDENT_TASKS: EvalTask[] = [
     id: 'i-website-colors',
     category: 'continuity',
     needsModel: true,
-    request: ['In {root}: Change the main accent color of this website to purple.', 'Actually, make the purple a little darker and use it for the buttons too.'],
+    request: ['In the folder "{root}", Change the main accent color of this website to purple.', 'Actually, make the purple a little darker and use it for the buttons too.'],
     sandbox: { files: { 'index.html': COLORS_HTML, 'style.css': COLORS_CSS, 'script.js': COLORS_JS } },
     expect: all(unchanged('index.html'), unchanged('script.js'), (r) => {
       const css = r.after['style.css'] ?? '';
@@ -439,7 +439,7 @@ export const INDEPENDENT_TASKS: EvalTask[] = [
     id: 'i-backup-project',
     category: 'multistep',
     needsModel: true,
-    request: "In {root}: Can you make a backup of this whole project? Put it in a folder called Backups next to the original one. I don't want to lose anything.",
+    request: "In the folder \"{root}\", Can you make a backup of this whole project? Put it in a folder called Backups next to the original one. I don't want to lose anything.",
     sandbox: { files: NOVATEST },
     expect: all(
       ...Object.keys(NOVATEST).map((k) => unchanged(k)),

@@ -213,6 +213,17 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
       cpSync(full, join(inside(destDir), basename(full)), { recursive: true, errorOnExist: true, force: false });
       return true;
     },
+    // As the native one: a copy right beside the original, named "… - Copy" (then "… - Copy (2)"), never overwriting.
+    duplicatePath: async (p: string) => {
+      const full = inside(p);
+      if (!existsSync(full)) throw new Error(`No such file or folder: ${p}`);
+      const ext = statSync(full).isDirectory() ? '' : extname(full);
+      const stem = basename(full, ext);
+      let target = join(dirname(full), `${stem} - Copy${ext}`);
+      for (let n = 2; existsSync(target); n++) target = join(dirname(full), `${stem} - Copy (${n})${ext}`);
+      cpSync(full, target, { recursive: true, errorOnExist: true, force: false });
+      return target;
+    },
     deletePath: async (p: string) => {
       const full = inside(p);
       if (!existsSync(full)) throw new Error(`No such file or folder: ${p}`);
