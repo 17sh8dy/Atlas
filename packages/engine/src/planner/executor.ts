@@ -524,6 +524,8 @@ export class Executor {
           ok: false,
           error: `I don't have an action called “${step.skill}”.`,
         });
+        // Never fail silently: a plan step naming a missing action used to end the turn with no reply at all.
+        ctx.say(this.phrasing.failed(`I don't have an action called “${step.skill}”, so I couldn't do that.`));
         if (stopOnError) aborted = true;
         continue;
       }

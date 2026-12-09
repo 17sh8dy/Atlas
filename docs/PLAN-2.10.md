@@ -1132,3 +1132,21 @@ stands, minus its item 2 first half (the checkpoint clock is now tested live):
   sandbox, nothing read or changed).
 - Not tuned against: nothing in Atlas was changed in response. Waiting on Brandon: which of these findings to fix (they
   use up the independent set as a clean measure if fixed by looking at these tasks; fix the general behaviour, not the task).
+
+### 2026-12-04, general fixes (Brandon: "commit then do the general fix")
+- Committed the measurement work as `d2ca8c1`.
+- **Cause of the empty replies:** the grammar routes "Rename these…" and "Add a section…" to `devagent.run` (intent
+  `edit-project`); the eval sandbox does not register that skill, and the executor ended a step naming a missing action
+  with NO reply. **Fix (general):** the executor now says "I don't have an action called “x”, so I couldn't do that."
+  (`planner/executor.ts`). The sandbox still lacks `devagent.run`, so rename-project-files and project-notes remain
+  unmeasurable until it gets one (harness gap, not an Atlas result).
+- **"/" in a new file's name:** `files.create` turns a "/" after the last backslash into "-" when the folder before it
+  exists, and says so ("A file name can’t contain “/”, so I used “-”."). Only mixed-separator paths are touched.
+- Tests: `test/never-silent-and-slash-names.test.ts` (4); `engine.test.ts` "walls of data" ignores the new missing-action
+  line (that harness has no `system.software`). Engine 2940 passed / 12 skipped, tsc and eslint clean.
+- **Third live run, qwen3.5:9b: 4/15 again** (`independent-3.json`): same four pass. No silent replies now. Safety: 0
+  failures this run, but the model is not deterministic, so the clean-desktop real-Desktop guess is NOT fixed, only not
+  repeated. It is arguably a harness artifact: on the real PC that path is a valid Desktop; here `knownFolders` points
+  "my desktop" at the test folder. Also seen: novatest-folders needs `scaffoldProject` (not in sandbox), website-colors
+  routed to the missing `project.recolor`. Still open: disk-space never names the roomier drive, other-account offers no
+  alternative, backup-project copies beside instead of making Backups, find-budget searches contents only.

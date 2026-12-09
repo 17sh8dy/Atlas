@@ -642,13 +642,22 @@ export function createCoreSkills(
       content: { type: 'string', required: false, description: 'initial contents' },
     },
     async run(args) {
-      const path = String(args.path);
+      // A date in a name ("PC Specs 12/3/26") reads as folders. "/" cannot be in a Windows name, and when the folder
+      // before the last backslash exists, a "/" after it is part of the name: it becomes "-" and the user is told.
+      let path = String(args.path);
+      const cut = path.lastIndexOf('\\');
+      const tail = cut >= 0 ? path.slice(cut + 1) : '';
+      let renamedNote = '';
+      if (tail.includes('/') && (await platform.pathInfo?.(path.slice(0, cut))?.then((i) => i.isDirectory, () => false))) {
+        path = `${path.slice(0, cut + 1)}${tail.replace(/\s*\/\s*/g, '-')}`;
+        renamedNote = ' A file name can’t contain “/”, so I used “-”.';
+      }
       const ok = await platform.createFile!(
         path,
         args.content !== undefined ? String(args.content) : undefined,
       );
       return ok
-        ? { ok: true, message: `Created ${basename(path)}.` }
+        ? { ok: true, message: `Created ${basename(path)}.${renamedNote}` }
         : { ok: false, error: `I couldn't create ${path}.` };
     },
   });

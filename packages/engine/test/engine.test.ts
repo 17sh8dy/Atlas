@@ -4805,7 +4805,10 @@ test('aloud: walls of data are shown but not read', async () => {
   for (const request of ['system status', 'what apps do I have installed', "what's running"]) {
     const h = harness();
     await h.engine.ask(request, io(h));
-    assert.deepEqual(h.spokenAloud, [], `"${request}" would have been read aloud`);
+    // This harness registers no `system.software`, so that request now says "I don't have an action …" (it used to
+    // end with no reply at all); that line is not data.
+    const spoken = h.spokenAloud.filter((t) => !/I don't have an action called/.test(t));
+    assert.deepEqual(spoken, [], `"${request}" would have been read aloud`);
   }
 });
 
