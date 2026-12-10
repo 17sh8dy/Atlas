@@ -114,7 +114,7 @@ fn dirs_home() -> Option<PathBuf> {
 fn is_noise(name: &str) -> bool {
     matches!(
         name,
-        "node_modules" | ".git" | "AppData" | "Library" | "target" | ".cache" | "$RECYCLE.BIN"
+        "node_modules" | ".git" | "AppData" | "Library" | "target" | ".cache" | "$RECYCLE.BIN" | ".atlas-backup"
     )
 }
 

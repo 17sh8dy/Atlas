@@ -90,6 +90,7 @@ import { paraphraseCandidates } from './planner/paraphrase';
 import { CapabilityIndex } from './capabilities';
 import { aboutThisMachine, shouldRouteToAgent, trustPlan, unservedClauses } from './universal/router';
 import { untouchedPaths } from './universal/loop';
+import { namedDestinations } from './planner/named-destinations';
 import { reporterFor, type ActivityEvent } from './planner/executor';
 import { allTemplates } from './templates';
 import { answerKnowledge, isProductNews, unbackedClaims, notInDocsModelUnreachable, notInDocsNoModel, type KnowledgeDeps } from './knowledge';
@@ -1345,6 +1346,8 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
         // 2.10: every path the request names must be used by some step. "move D:\x\report.txt into D:\x\done (create
         // the folder if it does not exist)" was planned as the folder alone and reported done (`r-missing-then-create`).
         // Refused twice, the request goes to the agent, whose own check says what is not done.
+        const folder = namedDestinations(text).find((name) => !planText.toLowerCase().includes(name.toLowerCase()));
+        if (folder) return `The request says to put it in a folder called “${folder}”, but no step uses that folder. Use an action that takes a destination, and make it that folder.`;
         const left = untouchedPaths(text, steps.map((step) => ({ skill: step.skill, args: step.args, ok: true, summary: '' })));
         return left.length ? `The request names ${left.join(', ')}, but no step uses it. Add the step that does what the request says with it.` : null;
       },

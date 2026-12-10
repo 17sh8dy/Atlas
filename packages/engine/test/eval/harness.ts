@@ -22,6 +22,8 @@ import { asksEvenInDoItPlus } from '../../src/safety/dangerous';
 import type { ActivityEvent } from '../../src/planner/executor';
 import { createDevAgentSkill } from '../../src/skills/devagent-skill';
 import { createAppScaffoldSkills } from '../../src/skills/app-scaffold-skills';
+import { createBuilderSkills } from '../../src/skills/builder-skills';
+import { createMemoryJournal, createOrganizeSkills } from '../../src/skills/organize-skills';
 import { createRecolorSkills } from '../../src/skills/recolor-skills';
 import { ProjectContext, withCurrentProject } from '../../src/skills/project-context';
 import { buildGrammar, everySkill } from '../helpers/every-skill';
@@ -197,6 +199,8 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
   skills.registerMany(createAppScaffoldSkills(sandbox.platform, projectContext));
   skills.registerMany(withCurrentProject(createRecolorSkills(sandbox.platform, projectContext), projectContext, sandbox.platform, projectMemory));
   skills.register(createDevAgentSkill({ skills, intelligence, getExecutionMode: () => mode }));
+  skills.registerMany(createOrganizeSkills(sandbox.platform, createMemoryJournal()));
+  skills.registerMany(withCurrentProject(createBuilderSkills(sandbox.platform, projectContext, projectMemory, { skills, hasModel: () => provider !== null }), projectContext, sandbox.platform, projectMemory));
   const engineRef: { current?: Engine } = {};
   const kernel = opts.planRunner
     ? new TaskKernel({

@@ -142,6 +142,12 @@ export function parseAgentBuildRequest(original: string): { goal: string; path: 
   return { goal: original.trim().replace(/[.!]+$/, ''), path };
 }
 
+/** Whether a build request says what the site is for or must hold, beyond "make me a website". */
+export function describesSite(original: string): boolean {
+  const text = liftLeadingPath(original).replace(new RegExp(String.raw`"?${PATH}[^\s",;]*"?`, 'gi'), ' ');
+  return /\b(?:for|about|with|featuring|showing|including|where|that\s+(?:has|shows|lists|sells|tells))\s+(?!(?:me|us|fun|now|practice|testing|today|please)\b)\S/i.test(text);
+}
+
 export function parseBuildRequest(
   original: string,
 ): { template?: string; path?: string; name?: string } | null {
@@ -537,6 +543,10 @@ export function createAppGrammar(): GrammarRule[] {
         // project opens in the browser until then, and the closing message says so.
         const chosen = request.template ? templateById(request.template) : undefined;
         if (chosen?.desktop) steps.push(step('dependency.installAll', {}));
+        // "a website for my bakery with opening hours": the template alone throws the description away.
+        if (request.template === 'website' && describesSite(raw)) {
+          steps.push(step('builder.change', { request: `Fill this starter website in with what was asked for, replacing the placeholder text: ${raw.trim()}`, ifModel: true }));
+        }
         // Look at what was written before opening it: the pieces are there and well-formed.
         steps.push(step('project.check', { built: 'template', ...(request.template ? { template: request.template } : {}), ...(request.path ? { path: request.path } : {}) }));
         // A game engine project is NOT opened for you: the editor is a heavy program (shader

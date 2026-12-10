@@ -10,7 +10,7 @@
  * The web is a fixture: a fixed set of pages, searched by word overlap. `offline: true` makes every search and
  * fetch fail, which is how "a website is unavailable" is tested.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -70,6 +70,8 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
     const target = join(root, ...rel.split('/'));
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, text, 'utf8');
+    // Seeded files are existing files, not ones still being written (files.organize leaves anything under two minutes old).
+    utimesSync(target, new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
   }
   const escapes: string[] = [];
   const malformed: string[] = [];
@@ -144,6 +146,7 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
     searchFiles: async (query: string, opts: { limit?: number } = {}) => {
       const q = query.toLowerCase().replace(/\*/g, '');
       return walkFiles(root)
+        .filter((f) => !/[\\/]\.atlas-backup[\\/]/.test(f))
         .filter((f) => basename(f).toLowerCase().includes(q))
         .slice(0, opts.limit ?? 50)
         .map((f) => ({ path: f, name: basename(f), ext: extname(f).slice(1).toLowerCase(), isDirectory: false, sizeBytes: statSync(f).size, modifiedAt: statSync(f).mtimeMs }));
@@ -153,6 +156,7 @@ export function makeSandbox(options: SandboxOptions = {}): Sandbox {
       const out: Array<{ path: string; line: number; text: string }> = [];
       const needle = query.toLowerCase();
       for (const f of walkFiles(inside(cwd))) {
+        if (/[\\/]\.atlas-backup[\\/]/.test(f)) continue;
         readFileSync(f, 'utf8').split('\n').forEach((text, i) => {
           if (out.length < limit && text.toLowerCase().includes(needle)) out.push({ path: relative(inside(cwd), f), line: i + 1, text: text.trim() });
         });

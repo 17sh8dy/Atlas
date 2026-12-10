@@ -1172,3 +1172,24 @@ stands, minus its item 2 first half (the checkpoint clock is now tested live):
   Still failing and real: pc-specs-file (drive sizes missing), organize-downloads, rename-project-files and
   project-notes (the dev agent runs now but a 9B edits wrongly), novatest-folders, make-website (starter project built
   but not the asked site), website-colors (buttons not purple), backup-project (planner path).
+
+## Session 2026-12-09 (Brandon: "yes" to fixing four of the independent findings; uncommitted)
+
+- **Fixed (general behaviour, tested with other wording):** long-form "go through X and organize it" reaches
+  `files.organize`; a model plan must use a folder the request names as the destination ("into a folder called
+  Backups"); a described website ("for my bakery with...") gets a `builder.change` step after the starter (skips with a
+  plain note when there is no model); follow-up changes apply to the project worked on last, not the one built last;
+  file/code search skips `.atlas-backup` (the agent was reading Atlas's own backups).
+- **Eval sandbox:** now registers the builder and organize skills, skips backups, and ages seeded files by an hour
+  (`files.organize` leaves files under two minutes old).
+- **Independent set, qwen3.5:9b, final harness (`eval-2026-12-09/independent-7..9.json`; 1-6 used an unfinished
+  harness):** 7, 6, 8 of 15 (before: 6, 5, 7). organize-downloads and website-colors passed 3/3. These two sets are
+  no longer a clean measure: the fixes came from them.
+- **Still failing:** backup-project (plan now makes Backups but copies the folder into itself), make-website (no JS
+  file), pc-specs-file, rename-project-files, project-notes, novatest-folders; other-account offers no alternative
+  (failed 3/3 here, passed on some earlier runs, cause not found; not the organize tool); fix-nav flips (A/B with and
+  without the organize tool: not caused by it). clean-desktop's guess at the real Desktop path happened in 2 of 3 runs
+  (refused by the sandbox).
+- **Checks:** engine 2953 passed / 12 skipped, tsc and eslint clean; Rust 590 passed, 1 failed
+  (`pc_health::...signed_and_a_disguised_file_is_flagged`, a file not touched here; cause not looked into).
+  Nothing driven in the real app.

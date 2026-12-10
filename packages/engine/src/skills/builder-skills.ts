@@ -35,6 +35,10 @@ import { BACKUP_DIR, isTextFile, resolveTreePath, restoreLatestBackup, snapshotP
 export const CHANGE_LABEL = 'change';
 const MAX_HISTORY = 10;
 
+/** A described site was asked for and there is no model to write it: say what was and was not done. */
+export const STARTER_ONLY =
+  'This is a starter page with placeholder text, not yet what you described. Turn on an AI model in Settings → Intelligence and ask me to fill it in, or edit index.html and style.css yourself.';
+
 export const NO_MODEL_CHANGE =
   'Changing something I built needs an AI model to write the code — turn one on in Settings → Intelligence, then ask again. Without one I can still recolour it (“make the whole app blue”, with an undo), replace text across it (“replace "old" with "new" in my game”) or open it (“play it”).';
 
@@ -177,11 +181,12 @@ export function createBuilderSkills(
     },
   };
 
-  /** The project a change applies to: the one Atlas built, else the current project. */
+  /** The project a change applies to: the one worked on last (a build, a check or a recolour sets it), else the last build. */
   async function target(): Promise<{ root: string; record: BuilderRecord | null } | null> {
     const record = await load();
-    const root = record?.path ?? (await current?.get()) ?? '';
-    return root ? { root, record } : null;
+    const root = (await current?.get()) ?? record?.path ?? '';
+    // What the last build was for describes that project only.
+    return root ? { root, record: record?.path === root ? record : null } : null;
   }
 
   const change: Skill = {
@@ -196,6 +201,7 @@ export function createBuilderSkills(
     examples: ['make the buttons bigger', 'add a shop to the game', 'change the title to Space Clicker'],
     params: {
       request: { type: 'string', required: true, description: 'the change, in the person’s own words' },
+      ifModel: { type: 'boolean', required: false, description: 'after a build: skip quietly when there is no AI model' },
     },
     async run(args, ctx) {
       const request = String(args.request ?? '').trim().replace(/[.!]+$/, '');
@@ -205,7 +211,9 @@ export function createBuilderSkills(
       const { root, record } = t;
       const info = await platform.pathInfo?.(root).catch(() => null);
       if (!info?.isDirectory) return { ok: false, error: `I can’t find ${root} any more.` };
-      if (!loop || !loop.hasModel()) return { ok: false, error: NO_MODEL_CHANGE };
+      if (!loop || !loop.hasModel()) {
+        return args.ifModel ? { ok: true, message: STARTER_ONLY } : { ok: false, error: NO_MODEL_CHANGE };
+      }
       const agent = loop.skills.get('devagent.run');
       if (!agent) return { ok: false, error: 'The developer agent isn’t available here.' };
 

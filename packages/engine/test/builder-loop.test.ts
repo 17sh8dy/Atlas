@@ -164,3 +164,24 @@ describe('what the grammar claims', () => {
     expect(p.steps.map((s) => s.skill)).toEqual(['builder.change', 'project.play']);
   });
 });
+
+describe('which project a change applies to', () => {
+  test('the one worked on last, not the one built last', async () => {
+    const r = rig({ model: true });
+    await r.run('builder.change', { request: 'make the button bigger' });
+    const other = makeTempProject({ 'index.html': '<!doctype html><html></html>', 'style.css': 'a {}' });
+    cleanups.push(other.cleanup);
+    await r.current.set(other.root);
+    await r.run('builder.change', { request: 'make the links bold' });
+    expect(readFileSync(join(other.root, 'style.css'), 'utf8')).toContain('24px');
+    expect(r.goals[1]).not.toMatch(/originally built to/);
+  });
+
+  test('the optional step after a starter site says what it did not do when there is no model', async () => {
+    const r = rig({ model: false });
+    const out = await r.run('builder.change', { request: 'fill it in', ifModel: true });
+    expect(out.ok).toBe(true);
+    expect(out.message).toMatch(/placeholder text, not yet what you described/);
+    expect(existsSync(join(r.proj.root, '.atlas-backup'))).toBe(false);
+  });
+});
