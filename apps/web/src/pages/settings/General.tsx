@@ -34,6 +34,7 @@ import { readClipboardHistoryEnabled, writeClipboardHistoryEnabled } from '../..
 import { EmergencyStop } from './general/EmergencyStop';
 import { Background } from './general/Background';
 import { SummonKeyNotice } from './general/SummonKeyNotice';
+import { loadFullAccess, setFullAccess, useFullAccess } from '../../atlas/fullAccess';
 import { WebSearch } from './general/WebSearch';
 
 interface Props {
@@ -78,6 +79,7 @@ const CAPABILITY_LABELS: Record<CapabilityName, string> = {
   speech: 'Speech',
   listening: 'Listening',
   ai: 'AI',
+  'full-access': 'Full access',
 };
 
 /**
@@ -109,6 +111,7 @@ const CAPABILITY_ORDER: readonly CapabilityName[] = [
   'speech',
   'listening',
   'ai',
+  'full-access',
 ];
 
 /** Present capabilities as labels: ordered, de-duplicated, human. */
@@ -174,6 +177,8 @@ export function General({
         </dl>
       </section>
 
+      {platform.fullAccess && <FullAccessSetting platform={platform} />}
+
       <ScrollSpeed storage={storage} />
 
       <ClipboardHistorySetting storage={storage} />
@@ -215,6 +220,42 @@ export function General({
 
       <AllowedFolders platform={platform} />
     </div>
+  );
+}
+
+/**
+ * Full access. Off until you turn it on, and Windows asks before it does.
+ */
+function FullAccessSetting({ platform }: { platform: Props['platform'] }) {
+  const on = useFullAccess();
+  const [error, setError] = useState('');
+
+  useEffect(() => void loadFullAccess(platform), [platform]);
+
+  return (
+    <section className="mb-8">
+      <div className="border-border flex items-center justify-between gap-4 rounded-xl border px-4 py-3.5">
+        <div>
+          <h2 className="text-foreground text-sm font-medium">Full access</h2>
+          <p className="text-foreground-muted mt-1 text-xs leading-relaxed">
+            Let Atlas run any PowerShell or Command Prompt command as administrator, anywhere on this
+            PC, not only in your Allowed Folders. Windows asks for administrator permission the first
+            time in each session. Atlas asks you before commands it recognises as risky, such as
+            deleting, changing security or downloading, and after it has read web pages or files.
+            It can’t recognise every risky command, so leave this off unless you need it.
+          </p>
+          {error && <p className="text-foreground mt-1 text-xs">{error}</p>}
+        </div>
+        <Switch
+          checked={on}
+          onCheckedChange={(v) => {
+            setError('');
+            void setFullAccess(platform, v).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+          }}
+          aria-label="Full access"
+        />
+      </div>
+    </section>
   );
 }
 

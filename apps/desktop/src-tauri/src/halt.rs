@@ -1036,6 +1036,9 @@ mod tests {
             // unclearable.
             "halt_now", "halt_status", "halt_reset", "halt_set_working", "set_halt_shortcut",
             "storage_get", "storage_set", "storage_remove",
+            // The Full access switch and its two reads. Turning it off must work while halted, turning it on is
+            // refused by the consent box while halted, and `full_access_run`, which acts, checks the stop.
+            "full_access_status", "full_access_check", "full_access_set",
         ];
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

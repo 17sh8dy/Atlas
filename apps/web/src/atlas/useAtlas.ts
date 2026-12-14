@@ -109,6 +109,7 @@ import {
   createRecolorSkills,
   createProjectToolSkills,
   createPowerShellSkills,
+  createFullAccessSkill,
   createTerminalSkills,
   createProjectServerSkill,
   createUniversalAgentSkill,
@@ -144,6 +145,7 @@ import {
   type FileJournal,
   type JournalBatch,
 } from '@atlas/engine';
+import { isFullAccessOn, loadFullAccess } from './fullAccess';
 import type { CapabilityName, ConfirmOptions, PlanBrief, PresencePreferences, ReviewPayload, SketchPayload } from '@atlas/core';
 import { DEFAULT_PRESENCE, maySpeakUnprompted } from '@atlas/core';
 import type { InterruptedRun } from '../components/resume-row';
@@ -728,8 +730,13 @@ export function useAtlas(
   // What documentation research has read this session: the developer agent is shown it, fenced, on every step.
   const researchNotes = useMemo(() => new ResearchContext(), []);
 
+  useEffect(() => void loadFullAccess(platform), [platform]);
+
   const engine = useMemo(() => {
-    const skills = new SkillRegistry({ capabilities: () => capabilities });
+    // Full access is a switch the person can flip at any time, so it is read on every use, not at start-up.
+    const skills = new SkillRegistry({
+      capabilities: () => (isFullAccessOn() ? [...capabilities, 'full-access' as const] : capabilities),
+    });
     // Every single-file skill is journaled, so "undo that" and "what did you
     // change" cover all file work, not only the tidy-up.
     // Spoken names ("notes.txt in documents") are resolved outside the journal, so
@@ -811,7 +818,12 @@ export function useAtlas(
     // Replace across a project (backed up, undoable), code statistics, and a TODO finder.
     skills.registerMany(withCurrentProject(createProjectToolSkills(platform, projectContext), projectContext, platform, memory));
     // The last resort: a PowerShell script, shown in full and approved every time.
-    skills.registerMany(createPowerShellSkills(platform));
+    const fullAccess = createFullAccessSkill(platform, {
+      mode: () => executionModeRef.current,
+      readOutsideContent: () => skills.readOutsideContentRecently(),
+    });
+    skills.register(fullAccess);
+    skills.registerMany(createPowerShellSkills(platform, { isOn: isFullAccessOn, skill: fullAccess }));
     // The same fences, but a window the person can see and keep using, read back to confirm it started.
     skills.registerMany(createTerminalSkills(platform));
     skills.register(createProjectServerSkill(platform, () => projectContext.get()));

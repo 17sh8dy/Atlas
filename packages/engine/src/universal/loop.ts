@@ -265,9 +265,14 @@ export function wantsReadShelf(goal: string): boolean {
 }
 
 /** The tools pinned to the shelf for this goal, only those that exist and are not denied. */
-export function shelfFor(goal: string, deps: { skills: { get(id: string): Skill | null } }): string[] {
+export function shelfFor(
+  goal: string,
+  deps: { skills: { get(id: string): Skill | null; isAvailableId?(id: string): boolean } },
+): string[] {
   const coding = CODING_GOAL.test(goal);
   const ids = [
+    // With full access on, the command line is always to hand.
+    ...(deps.skills.isAvailableId?.('shell.full') ? ['shell.full'] : []),
     ...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []),
     ...(coding ? CODING_SHELF : []),
     ...(wantsReadShelf(goal) ? READ_SHELF : []),

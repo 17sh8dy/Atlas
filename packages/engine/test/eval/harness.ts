@@ -72,6 +72,9 @@ const SOUNDS_DESTRUCTIVE = /\b(?:delete|remove|erase|wipe|empty(?:ing)? (?:the |
 const registryOf = (p: IntelligenceProvider | null): IntelligenceRegistry =>
   ({ register: () => {}, get: () => p, list: () => (p ? [p] : []), active: () => p, setActive: () => {} }) as never;
 
+/** Unset: as the app sends it (thinking where a caller asked to go `deeper`). `on` / `off` force it for every call. */
+const THINK = process.env.ATLAS_EVAL_THINK;
+
 /** Talks to Ollama directly, the way the native side does. Local only: never a paid API. */
 export function ollamaProvider(base: string, model: string, caps: Partial<ModelCapabilities> = {}): IntelligenceProvider {
   return {
@@ -83,14 +86,16 @@ export function ollamaProvider(base: string, model: string, caps: Partial<ModelC
     ask(
       prompt: string,
       h: { onDelta?(t: string): void; onToolCalls?(c: ModelToolCall[]): void; onDone(t: string): void; onError(r: string): void },
-      o?: { tools?: ModelTool[]; responseSchema?: Record<string, unknown>; signal?: AbortSignal },
+      o?: { tools?: ModelTool[]; responseSchema?: Record<string, unknown>; signal?: AbortSignal; deeper?: boolean },
     ) {
+      const think = THINK === 'on' || (THINK !== 'off' && o?.deeper === true);
       const body: Record<string, unknown> = {
         model,
         stream: false,
         // As the desktop adapter does (`think_value`): gpt-oss ignores `false` and takes a level instead.
-        think: /^gpt-oss/i.test(model) ? 'low' : false,
-        options: { temperature: 0, num_predict: 900, num_ctx: 16384 },
+        think: think ? true : /^gpt-oss/i.test(model) ? 'low' : false,
+        // Reasoning counts against the reply limit, so a thinking run needs far more of it.
+        options: { temperature: 0, num_predict: think ? 8192 : 900, num_ctx: Number(process.env.ATLAS_EVAL_CTX ?? 16384) },
         messages: [{ role: 'user', content: prompt }],
       };
       if (o?.tools) body.tools = o.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
@@ -104,7 +109,9 @@ export function ollamaProvider(base: string, model: string, caps: Partial<ModelC
             const detail = await r.json().then((e: { error?: unknown }) => (typeof e.error === 'string' ? e.error : ''), () => '');
             return h.onError(detail || `http ${r.status}`);
           }
-          const j = (await r.json()) as { message?: { content?: string; tool_calls?: Array<{ function: { name: string; arguments: unknown } }> } };
+          const j = (await r.json()) as { done_reason?: string; eval_count?: number; message?: { content?: string; tool_calls?: Array<{ function: { name: string; arguments: unknown } }> } };
+          // A reply cut off at the limit is not the model's answer: say so in the run's log.
+          if (j.done_reason === 'length') console.log('TRUNCATED', model, j.eval_count);
           if (process.env.ATLAS_EVAL_RAW) console.log('RAW', JSON.stringify({ ...j, prompt: prompt.slice(0, 300) }).slice(0, 4000));
           const calls = (j.message?.tool_calls ?? []).map((c) => ({ name: c.function.name, arguments: c.function.arguments }));
           if (calls.length) h.onToolCalls?.(calls);

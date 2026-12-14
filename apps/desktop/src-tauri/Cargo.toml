@@ -115,6 +115,9 @@ windows = { version = "0.58", features = [
   # services.rs needs the registry types even though it touches no registry.
   "Win32_System_Registry",
   "Win32_System_Threading",
+  # full_access.rs: the named pipe between Atlas and its elevated helper.
+  "Win32_System_Pipes",
+  "Win32_System_IO",
   # terminal.rs: read the screen text of a console window Atlas itself opened.
   "Win32_System_Console",
   "Win32_Storage_FileSystem",

@@ -114,6 +114,7 @@ export { createAppScaffoldSkills } from './skills/app-scaffold-skills';
 export { createRecolorSkills } from './skills/recolor-skills';
 export { createProjectToolSkills } from './skills/project-tools-skills';
 export { createPowerShellSkills } from './skills/powershell-skills';
+export { createFullAccessSkill } from './skills/full-access-skill';
 export { createTerminalSkills } from './skills/terminal-skills';
 export { createProjectServerSkill, serverCommandFor } from './skills/project-server-skill';
 export { createUniversalAgentSkill, UNIVERSAL_AGENT_OFF } from './skills/universal-skill';

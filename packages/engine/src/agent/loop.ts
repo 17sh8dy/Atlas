@@ -437,6 +437,10 @@ function askAgent(
       },
       {
         signal,
+        // The agent's steps are where reasoning pays; a model with no thinking mode is asked without it
+        // (natively). Chat and web answers stay quick: measured 2026-12-13, thinking everywhere made
+        // qwen3.5:9b reason past 8k tokens on a lookup and never answer.
+        deeper: true,
         ...(contextTokens ? { contextTokens } : {}),
         // Tools and a reply schema are alternatives: with tools the server shapes the call itself.
         ...(tools ? { tools } : structured ? { responseSchema: AGENT_REPLY_SCHEMA } : {}),

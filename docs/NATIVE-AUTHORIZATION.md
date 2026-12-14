@@ -168,3 +168,19 @@ Revisit only if tier A lands and the remaining exposure is judged unacceptable.
    (destructive file ops) be in scope for 2.0?
 2. Accept the friction of a dialog on **every** Allowed Folder addition and provider change?
 3. Is splitting `atlas.preferences` acceptable as a migration (one-time, reversible)?
+
+## Full access (2.10, `full_access.rs`)
+
+Off by default. `full_access_set(true)` is a trust change and raises the native box. While on, `full_access_run` runs
+any PowerShell or cmd command **as administrator**, through this same program started elevated (one Windows prompt per
+session). Commands on the `ASKS` list raise a native box showing the whole script; everything else runs with **no native
+question**.
+
+What this gives up, deliberately, at the owner's request:
+
+- Allowed Folders, the `run_powershell` refusal table and every execution mode's limits do not bound these commands.
+- `ASKS` is a list, not a sandbox. Script running in the webview could run an unlisted command as administrator.
+- The elevated helper is this program's own file. If that file sits somewhere the user can write (a per-user install,
+  an unsigned build), another program running as that user could replace it before the Windows prompt.
+- Asking because a web page or file was just read is done in the engine (a card), not natively.
+

@@ -75,6 +75,8 @@ mod platform;
 mod powershell;
 mod engines;
 #[cfg(windows)]
+pub mod full_access;
+#[cfg(windows)]
 mod secrets;
 #[cfg(windows)]
 mod services;
@@ -88,6 +90,8 @@ mod procinfo;
 mod elevation;
 #[cfg(windows)]
 mod uia;
+#[cfg(windows)]
+mod agent_cursor;
 #[cfg(windows)]
 mod screen;
 #[cfg(windows)]
@@ -499,6 +503,10 @@ pub fn run() {
             devtools::open_project_editor,
             devtools::run_devtool,
             powershell::run_powershell,
+            full_access::full_access_status,
+            full_access::full_access_set,
+            full_access::full_access_check,
+            full_access::full_access_run,
             engines::game_engines,
             engines::plugin_manifests,
             engines::open_plugins_folder,
@@ -604,6 +612,9 @@ pub fn run() {
             searxng::init(
                 storage::get_trusted(&handle, searxng::STORAGE_KEY),
             );
+
+            // Full access: the saved switch, read once. Only `full_access_set` changes it.
+            full_access::init(storage::get_trusted(&handle, full_access::STORAGE_KEY));
 
             // Where each cloud provider's key may be sent, and the provider list itself. Providers
             // set up before this existed are migrated once, with a backup and a check.

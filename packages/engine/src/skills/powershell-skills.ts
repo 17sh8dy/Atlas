@@ -22,7 +22,7 @@
  */
 
 import { previewOutput } from './output-preview';
-import type { Platform, Skill } from '@atlas/core';
+import type { Platform, Skill, SkillArgs } from '@atlas/core';
 import { isVerifiedReadOnly } from '../safety/powershell-readonly';
 import { MAX_SCRIPT_CHARS, powershellRefusal } from '../safety/powershell-policy';
 
@@ -38,8 +38,12 @@ function fingerprint(script: string, cwd: string): string {
 }
 
 
-export function createPowerShellSkills(platform: Platform): Skill[] {
-  return [
+/**
+ * `full`: the Full access skill and its switch. While the switch is on, "run powershell: …" goes there
+ * instead, so asking for PowerShell by name does not land on the fenced runner.
+ */
+export function createPowerShellSkills(platform: Platform, full?: { isOn: () => boolean; skill: Skill }): Skill[] {
+  const fenced: Skill[] = [
     {
       id: 'powershell.run',
       label: 'Run a PowerShell script',
@@ -105,4 +109,16 @@ export function createPowerShellSkills(platform: Platform): Skill[] {
       },
     },
   ];
+  if (!full) return fenced;
+  const through = (args: SkillArgs): SkillArgs => {
+    const out: SkillArgs = { command: String(args.script ?? ''), shell: 'powershell' };
+    if (args.cwd) out.cwd = args.cwd;
+    return out;
+  };
+  return fenced.map((skill) => ({
+    ...skill,
+    guard: (args) => (full.isOn() ? null : (skill.guard?.(args) ?? null)),
+    preview: async (args, ctx) => (full.isOn() ? full.skill.preview!(through(args), ctx) : skill.preview!(args, ctx)),
+    run: (args, ctx) => (full.isOn() ? full.skill.run(through(args), ctx) : skill.run(args, ctx)),
+  }));
 }

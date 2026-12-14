@@ -95,6 +95,7 @@ pub(crate) const TRUST_KEYS: &[&str] = &[
     crate::halt::SHORTCUT_STORAGE_KEY,
     crate::provider_bindings::STORAGE_KEY,
     crate::provider_bindings::MIGRATIONS_KEY,
+    crate::full_access::STORAGE_KEY,
 ];
 
 pub(crate) fn is_trust_key(key: &str) -> bool {

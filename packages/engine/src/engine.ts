@@ -603,6 +603,7 @@ export class Engine {
 
     const controller = new HaltController();
     this.live.add(controller);
+    this.skills.beginRequest();
     // A new request in this conversation's short-term memory. Follow-ups a skill hands over (`followUp`) are part of it.
     this.currentRequest = this.shortTerm.beginRequest(raw);
     const said: string[] = [];

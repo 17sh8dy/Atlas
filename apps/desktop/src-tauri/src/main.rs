@@ -9,5 +9,10 @@ fn main() {
     if atlas_desktop_lib::updater::maybe_run_helper() {
         return;
     }
+    // Full access starts this same executable elevated, as a helper that only runs commands.
+    #[cfg(windows)]
+    if atlas_desktop_lib::full_access::maybe_run_helper() {
+        return;
+    }
     atlas_desktop_lib::run()
 }

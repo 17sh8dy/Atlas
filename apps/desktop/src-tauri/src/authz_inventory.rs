@@ -111,6 +111,10 @@ pub const COMMANDS: &[(&str, &str, Class)] = &[
     ("display_audio.rs", "project_display", Class::ProcessOrSystem),
     ("display_audio.rs", "set_app_volume", Class::ProcessOrSystem),
     ("display_audio.rs", "set_power_plan", Class::ProcessOrSystem),
+    ("full_access.rs", "full_access_check", Class::Read),
+    ("full_access.rs", "full_access_run", Class::ProcessOrSystem),
+    ("full_access.rs", "full_access_set", Class::TrustChange),
+    ("full_access.rs", "full_access_status", Class::Read),
     ("elevation.rs", "elevation_cancel", Class::ProcessOrSystem),
     ("elevation.rs", "elevation_prepare", Class::ProcessOrSystem),
     ("elevation.rs", "elevation_run", Class::ProcessOrSystem),
@@ -362,6 +366,8 @@ pub struct Key {
 pub const KEYS: &[Key] = &[
     Key { key: "atlas.allowed-folders", trust: Trust::High,
           consumers: "native-startup: allowed_folders::init; checked by every path command" },
+    Key { key: "atlas.full-access", trust: Trust::High,
+          consumers: "native-startup: full_access::init; whether full_access_run may start an administrator helper" },
     Key { key: "atlas.searxng-endpoint", trust: Trust::High,
           consumers: "native-startup: searxng::init; the only address web_search_with ever uses" },
     Key { key: "atlas.provider-bindings", trust: Trust::High,
@@ -606,6 +612,7 @@ mod tests {
             names,
             [
                 "add_allowed_folder",
+                "full_access_set",
                 "provider_add",
                 "provider_bind",
                 "provider_resume",

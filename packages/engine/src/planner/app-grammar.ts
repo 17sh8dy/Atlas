@@ -223,6 +223,21 @@ export function parseBuildRequest(
   return null;
 }
 
+/** "run cmd: ipconfig", "cmd> dir", "run as admin: sfc /scannow", "run powershell as admin: Get-Date". */
+export function parseAdminRequest(raw: string): { command: string; shell: 'powershell' | 'cmd' } | null {
+  const forms: ReadonlyArray<readonly [RegExp, 'powershell' | 'cmd']> = [
+    [/^\s*(?:please\s+)?(?:run|execute|do)\s+(?:in\s+|with\s+|using\s+)?(?:windows\s+)?powershell\s+as\s+(?:an?\s+)?admin(?:istrator)?\s*[:>-]\s*([\s\S]+?)\s*$/i, 'powershell'],
+    [/^\s*(?:please\s+)?(?:run|execute|do)\s+(?:in\s+|with\s+|using\s+)?(?:cmd|command\s+prompt)(?:\s+as\s+(?:an?\s+)?admin(?:istrator)?)?\s*[:>-]\s*([\s\S]+?)\s*$/i, 'cmd'],
+    [/^\s*cmd\s*[:>]\s*([\s\S]+?)\s*$/i, 'cmd'],
+    [/^\s*(?:please\s+)?(?:run|execute)\s+as\s+(?:an?\s+)?admin(?:istrator)?\s*[:>]\s*([\s\S]+?)\s*$/i, 'cmd'],
+  ];
+  for (const [form, shell] of forms) {
+    const command = form.exec(raw)?.[1]?.trim();
+    if (command) return { command, shell };
+  }
+  return null;
+}
+
 /** "run powershell: Get-Date", "in powershell, run Get-Date", "ps> Get-Date", "run Get-Date in powershell". */
 export function parsePowerShellRequest(raw: string): string | null {
   const fenced = (s: string) =>
@@ -500,6 +515,16 @@ export function createAppGrammar(): GrammarRule[] {
         const args: Record<string, string> = { color: request.color };
         if (request.path) args.path = request.path;
         return plan(step('project.recolor', args), 'recolor');
+      },
+    },
+    {
+      // Full access, asked for by name: "run cmd: …", "run as admin: …". Off, it says how to turn it on.
+      name: 'fullAccessRun',
+      order: -11.8,
+      pathSafe: true,
+      test(_lower, raw) {
+        const request = parseAdminRequest(raw);
+        return request ? plan(step('shell.full', { command: request.command, shell: request.shell }), 'full-access-run') : null;
       },
     },
     {

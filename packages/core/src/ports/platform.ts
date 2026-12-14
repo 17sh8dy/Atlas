@@ -59,6 +59,8 @@ import type {
 } from '../models/devtools';
 
 /** Names the engine checks before offering a skill. */
+export type CommandShell = 'powershell' | 'cmd';
+
 export type CapabilityName =
   | 'files' // read the file index
   | 'fs' // open/reveal paths on disk
@@ -81,7 +83,8 @@ export type CapabilityName =
   | 'devtools' // inspect a software project, search its text, drive its build/test tooling
   | 'speech' // say things out loud, locally
   | 'listening' // transcribe what you say, locally
-  | 'ai'; // an intelligence provider is connected
+  | 'ai' // an intelligence provider is connected
+  | 'full-access'; // the person turned on Full access: any command, as administrator
 
 export interface FileEntry {
   path: string;
@@ -796,6 +799,18 @@ export interface Platform {
    * Allowed Folders on its own account. `cwd`, if given, must be an allowed folder.
    */
   runPowerShell?(script: string, cwd?: string): Promise<ToolResult>;
+  /**
+   * Full access: any PowerShell or cmd command as administrator, off unless the person turns it on.
+   * The native side holds the switch, asks before turning it on, and raises its own box for the
+   * commands it recognises as risky.
+   */
+  fullAccess?: {
+    status(): Promise<boolean>;
+    set(enabled: boolean): Promise<boolean>;
+    /** Why the native side will ask about this command itself, or null when it will not. */
+    check(shell: CommandShell, script: string): Promise<string | null>;
+    run(shell: CommandShell, script: string, cwd?: string): Promise<ToolResult>;
+  };
   /**
    * Open a VISIBLE terminal that runs this script and stays open, logging to a file Atlas can read.
    * Same refusals and Allowed Folders as `runPowerShell`; the engine shows the whole script first.
