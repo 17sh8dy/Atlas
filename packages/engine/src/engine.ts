@@ -82,7 +82,7 @@ import { refusalFor, screenRequest } from './safety/content-policy';
 import { ShortTermMemory, type MemoryObject, type RecordedStep, type Resolution, type ShortTermSnapshot } from './memory/short-term';
 import { renameFollowUp } from './memory/follow-up-rename';
 import { USE_RULES } from './safety/use-rules';
-import { normalizeRequest } from './text/normalize';
+import { normalizeRequest, unwrapQuoted } from './text/normalize';
 import { buildSentenceFor, isBuildItRedirect, openTargetOf } from './text/build-redirect';
 import { readSmallTalk } from './text/smalltalk';
 import { correctLeadingVerb } from './text/verb-typo';
@@ -598,7 +598,7 @@ export class Engine {
   }
 
   async ask(text: string, io: EngineIO, options: AskOptions = {}): Promise<AskOutcome> {
-    const raw = String(text ?? '').trim();
+    const raw = unwrapQuoted(text);
     if (!raw) return { ok: false, mode: 'chat', error: 'empty' };
 
     const controller = new HaltController();
@@ -1951,12 +1951,14 @@ What it did before stays as it is; Atlas will not repeat what already worked. No
     const scored: Array<{ label: string; example: string; score: number }> = [];
     for (const skill of this.skills.available()) {
       const examples = skill.examples ?? [];
+      // Only a phrase that is known to work is worth suggesting; a skill's name is not one.
+      if (!examples.length) continue;
       const hay = words(`${skill.label} ${skill.description} ${examples.join(' ')}`);
       let score = 0;
       for (const w of wanted) if (hay.has(w)) score += 1;
       if (score < 2 && !(score === 1 && wanted.size === 1)) continue;
       // The example that shares the most with what was said, else the first.
-      let best = examples[0] ?? skill.label.toLowerCase();
+      let best = examples[0]!;
       let bestShared = -1;
       for (const ex of examples) {
         const ew = words(ex);

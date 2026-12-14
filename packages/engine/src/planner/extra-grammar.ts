@@ -1732,6 +1732,25 @@ export function createExtraGrammar(): GrammarRule[] {
     },
 
     {
+      // "type "hi" into my open Notepad++ window": a window, with no field named. After the field
+      // rule above, so "into the search field in the notepad window" stays that rule's.
+      name: 'typeIntoWindow',
+      order: -6.574,
+      test(_lower, raw) {
+        const m = raw.match(
+          /^\s*type\s+(["'“].+?["'”])\s+(?:in|into)\s+(?:(?:my|the|this)\s+)?(?:open\s+)?(.+?)(?:\s+window)?\s*[?.!]*$/i,
+        );
+        if (!m) return null;
+        const name = m[2]!.trim();
+        // A field, or a sentence that carries on, is not the name of a window.
+        if (!name || name.length > 60 || /^window$|\b(?:field|box|bar|input|form|cell)\b|\s(?:in|on|and|then)\s/i.test(name)) return null;
+        // Focus first: if that fails the plan stops, and nothing is typed into the wrong place.
+        const focus = step('window.focus', { name });
+        return { ...plan(focus, 'type-into-window'), steps: [focus, step('input.typeText', { text: stripQuotes(m[1]!) })] };
+      },
+    },
+
+    {
       name: 'uiaSetValue',
       order: -6.57,
       test(_lower, raw) {
