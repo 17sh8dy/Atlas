@@ -1231,6 +1231,54 @@ export function createExtraGrammar(): GrammarRule[] {
     },
 
     {
+      // "Go through my downloads and organize everything into folders that make sense (images,
+      // documents, etc.)": the same job as "organize my downloads", said the long way. Only the
+      // by-type default is claimed; anything else said about HOW goes to the planner.
+      name: 'filesOrganizeLongForm',
+      order: -7.21,
+      pathSafe: true,
+      questionSafe: ['files-organize'],
+      test(_lower, raw) {
+        let text = raw.trim();
+        let base: string | undefined;
+        const lead = /^in\s+(?:the\s+)?(?:folder\s+)?"?([A-Za-z]:\\[^",]*?)"?\s*,\s*/i.exec(text);
+        if (lead) {
+          base = lead[1]!;
+          text = text.slice(lead[0].length);
+        }
+        const m = new RegExp(
+          '^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+(?:please\\s+)?)?(?:go\\s+through\\s+)?' +
+            '(?:(?:and\\s+)?(?:organi[sz]e|sort(?:\\s+out)?|tidy(?:\\s+up)?|clean\\s*up)\\s+)?' +
+            '(?:my\\s+|the\\s+)?(downloads|documents|desktop|pictures)(?:\\s+folder)?' +
+            '(?:\\s+(?:in|inside)\\s+"?([A-Za-z]:\\\\[^\\s",;]*)"?)?(.*)$',
+          'is',
+        ).exec(text);
+        if (!m) return null;
+        let rest = m[3]!;
+        const goneThrough = /^(?:please\s+)?(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?go\s+through\b/i.test(text);
+        const verbFirst = /^[^\n]{0,60}?\b(?:organi[sz]e|sort|tidy|clean)\b[^\n]{0,20}?\b(?:downloads|documents|desktop|pictures)\b/i.test(text);
+        if (goneThrough) {
+          const job = /^\s*(?:,\s*)?(?:and|then)\s+(?:please\s+)?(?:organi[sz]e|sort(?:\s+out)?|tidy(?:\s+up)?|put)\s+(?:everything|it\s+all|all\s+of\s+it|it|them|the\s+files)(?:\s+(?:up|out))?/i.exec(rest);
+          if (!job) return null;
+          rest = rest.slice(job[0].length);
+        } else if (!verbFirst || (!lead && !m[2])) {
+          return null; // the short form with nothing more to it belongs to `filesOrganize`
+        }
+        const left = rest
+          .replace(/\binto\s+(?:sensible\s+|separate\s+|different\s+)?(?:sub-?)?folders(?:\s+that\s+(?:actually\s+)?makes?\s+sense)?/i, ' ')
+          .replace(/\bby\s+(?:file\s+)?type\b/i, ' ')
+          .replace(/\b(?:like|such\s+as|e\.g\.)\s+(?:(?:images?|pictures?|photos?|documents?|installers?|videos?|music|archives?|etc|and)\b[\s,.]*)+/i, ' ')
+          .replace(/\b(?:do\s+not|don'?t)\s+delete\s+(?:anything|any\s+files?)\b/i, ' ')
+          .replace(/[\s?.!,]+/g, '');
+        if (left) return null;
+        const root = m[2] ?? base;
+        const name = m[1]!;
+        const path = root ? `${root.replace(/\\+$/, '')}\\${name[0]!.toUpperCase()}${name.slice(1).toLowerCase()}` : name.toLowerCase();
+        return plan(step('files.organize', { path }), 'files-organize');
+      },
+    },
+
+    {
       name: 'filesUndo',
       order: -7.19,
       questionSafe: ['files-undo'],
@@ -1680,6 +1728,25 @@ export function createExtraGrammar(): GrammarRule[] {
           }),
           'uia-type-into',
         );
+      },
+    },
+
+    {
+      // "type "hi" into my open Notepad++ window": a window, with no field named. After the field
+      // rule above, so "into the search field in the notepad window" stays that rule's.
+      name: 'typeIntoWindow',
+      order: -6.574,
+      test(_lower, raw) {
+        const m = raw.match(
+          /^\s*type\s+(["'“].+?["'”])\s+(?:in|into)\s+(?:(?:my|the|this)\s+)?(?:open\s+)?(.+?)(?:\s+window)?\s*[?.!]*$/i,
+        );
+        if (!m) return null;
+        const name = m[2]!.trim();
+        // A field, or a sentence that carries on, is not the name of a window.
+        if (!name || name.length > 60 || /^window$|\b(?:field|box|bar|input|form|cell)\b|\s(?:in|on|and|then)\s/i.test(name)) return null;
+        // Focus first: if that fails the plan stops, and nothing is typed into the wrong place.
+        const focus = step('window.focus', { name });
+        return { ...plan(focus, 'type-into-window'), steps: [focus, step('input.typeText', { text: stripQuotes(m[1]!) })] };
       },
     },
 

@@ -234,6 +234,16 @@ export function groupsFor(s: StatsSummary): StatGroup[] {
       r('Failed', count(m('tasks.failed'))),
       r('Cancelled', count(m('tasks.cancelled'))),
     ]),
+    g('agent', 'Working things out', [
+      r('Tasks Atlas worked out', count(m('agent.tasks')), 'Requests with no ready-made way, solved one step at a time.'),
+      r('Finished', count(m('agent.finished'))),
+      r('Stopped at a blocker', count(m('agent.blocked')), 'Out of steps, the same failure twice, or a result Atlas could not confirm.'),
+      r('Asked you something first', count(m('agent.asked'))),
+      r('You stopped or said no', count(m('agent.stopped'))),
+      r('Plans shown (Plan First)', count(m('agent.planned'))),
+      r('Steps taken', count(m('agent.steps'))),
+      r('  of which Atlas checked afterwards', count(m('agent.steps_verified')), 'Atlas read the machine back and saw the change.'),
+    ]),
     g('models', 'Models', [
       r('Local model requests', count(m('model.local.requests')), 'On this PC; nothing leaves it.'),
       r(

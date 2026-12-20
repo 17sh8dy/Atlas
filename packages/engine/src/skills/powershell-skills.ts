@@ -21,7 +21,9 @@
  * job, the skill is the better answer, and the description says so to the planner.
  */
 
-import type { Platform, Skill } from '@atlas/core';
+import { previewOutput } from './output-preview';
+import type { Platform, Skill, SkillArgs } from '@atlas/core';
+import { isVerifiedReadOnly } from '../safety/powershell-readonly';
 import { MAX_SCRIPT_CHARS, powershellRefusal } from '../safety/powershell-policy';
 
 /** A short, stable fingerprint — enough to notice the script changed between card and run. */
@@ -35,16 +37,13 @@ function fingerprint(script: string, cwd: string): string {
   return `ps:${text.length}:${h.toString(16)}`;
 }
 
-function previewOutput(text: string, lines = 60): string {
-  const all = text.split(/\r?\n/);
-  while (all.length && !all[all.length - 1]!.trim()) all.pop();
-  const shown = all.slice(0, lines);
-  const rest = all.length - shown.length;
-  return shown.join('\n') + (rest > 0 ? `\n… ${rest} more line${rest === 1 ? '' : 's'}` : '');
-}
 
-export function createPowerShellSkills(platform: Platform): Skill[] {
-  return [
+/**
+ * `full`: the Full access skill and its switch. While the switch is on, "run powershell: …" goes there
+ * instead, so asking for PowerShell by name does not land on the fenced runner.
+ */
+export function createPowerShellSkills(platform: Platform, full?: { isOn: () => boolean; skill: Skill }): Skill[] {
+  const fenced: Skill[] = [
     {
       id: 'powershell.run',
       label: 'Run a PowerShell script',
@@ -79,6 +78,8 @@ export function createPowerShellSkills(platform: Platform): Skill[] {
           question: 'Run this PowerShell script?',
           detail: `${script.trim()}${cwd ? `\n\n(starting in ${cwd})` : ''}`,
           fingerprint: fingerprint(script, cwd),
+          // Only a script that the strict read-only parser accepts; Do It + alone honours it.
+          autoInDoItPlus: isVerifiedReadOnly(script),
         };
       },
       async run(args, ctx) {
@@ -94,7 +95,7 @@ export function createPowerShellSkills(platform: Platform): Skill[] {
         try {
           const result = await platform.runPowerShell(script, cwd || undefined);
           const out = [result.stdout, result.stderr].filter((s) => s.trim()).join('\n');
-          const body = out ? previewOutput(out) : '(no output)';
+          const body = out ? previewOutput(out, 60, { keepBlank: true }) : '(no output)';
           if (result.ok) {
             return { ok: true, message: `Done.\n\n${body}`, data: result };
           }
@@ -108,4 +109,16 @@ export function createPowerShellSkills(platform: Platform): Skill[] {
       },
     },
   ];
+  if (!full) return fenced;
+  const through = (args: SkillArgs): SkillArgs => {
+    const out: SkillArgs = { command: String(args.script ?? ''), shell: 'powershell' };
+    if (args.cwd) out.cwd = args.cwd;
+    return out;
+  };
+  return fenced.map((skill) => ({
+    ...skill,
+    guard: (args) => (full.isOn() ? null : (skill.guard?.(args) ?? null)),
+    preview: async (args, ctx) => (full.isOn() ? full.skill.preview!(through(args), ctx) : skill.preview!(args, ctx)),
+    run: (args, ctx) => (full.isOn() ? full.skill.run(through(args), ctx) : skill.run(args, ctx)),
+  }));
 }

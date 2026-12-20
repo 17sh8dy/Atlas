@@ -1,0 +1,74 @@
+{
+  "model": "qwen3.5:9b",
+  "checkpointMs": 3000,
+  "moveMs": 1500,
+  "firstOutcome": {
+    "ok": false,
+    "mode": "halted"
+  },
+  "runSeconds": 15.544,
+  "resumeSeconds": 0.003,
+  "decisions": {},
+  "movesBeforeResume": 4,
+  "movesOnResume": 0,
+  "afterStop": [
+    "Texts/a.txt",
+    "Texts/b.txt",
+    "Texts/c.txt",
+    "Texts/readme.md",
+    "d.txt",
+    "e.txt",
+    "f.txt",
+    "g.txt",
+    "h.txt",
+    "notes.md"
+  ],
+  "after": [
+    "Texts/a.txt",
+    "Texts/b.txt",
+    "Texts/c.txt",
+    "Texts/readme.md",
+    "d.txt",
+    "e.txt",
+    "f.txt",
+    "g.txt",
+    "h.txt",
+    "notes.md"
+  ],
+  "events": [
+    "run card: ⚠️ Run this plan? — 1. ⚠ Move 2. ⚠ Move 3. ⚠ Move 4. ⚠ Move 5. ⚠ Move 6. ⚠ Move 7. ⚠ Move 8. ⚠ Move",
+    "run say: Moved a.txt.",
+    "run say: Moved b.txt.",
+    "run say: Moved c.txt."
+  ],
+  "checks": [
+    {
+      "name": "a plan ran through the task kernel",
+      "pass": false
+    },
+    {
+      "name": "at least one checkpoint was said while it ran",
+      "pass": false
+    },
+    {
+      "name": "checkpoints added no card (run 1 had exactly one card: the plan)",
+      "pass": true
+    },
+    {
+      "name": "stop left the task interrupted, with a checkpoint saved",
+      "pass": false
+    },
+    {
+      "name": "resume said the last checkpoint right before its one card",
+      "pass": false
+    },
+    {
+      "name": "resume ran only the moves that were left (none repeated)",
+      "pass": false
+    },
+    {
+      "name": "finished: every .txt is in Texts, notes.md untouched",
+      "pass": false
+    }
+  ]
+}

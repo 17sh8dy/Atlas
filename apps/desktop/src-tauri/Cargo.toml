@@ -1,6 +1,6 @@
 [package]
 name = "atlas-desktop"
-version = "2.0.5"
+version = "2.10.0"
 description = "Atlas — a local-first desktop assistant"
 authors = ["Atlas"]
 edition = "2021"
@@ -102,6 +102,12 @@ libloading = "0.8"
 # would have handed the renderer a general-purpose command runner.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
+  # windows_voice.rs: the voices installed with Windows (David, Zira, Mark, ...) through
+  # Windows.Media.SpeechSynthesis. Atlas ships none of their files.
+  "Foundation",
+  "Foundation_Collections",
+  "Media_SpeechSynthesis",
+  "Storage_Streams",
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_Shutdown",
@@ -109,6 +115,9 @@ windows = { version = "0.58", features = [
   # services.rs needs the registry types even though it touches no registry.
   "Win32_System_Registry",
   "Win32_System_Threading",
+  # full_access.rs: the named pipe between Atlas and its elevated helper.
+  "Win32_System_Pipes",
+  "Win32_System_IO",
   # terminal.rs: read the screen text of a console window Atlas itself opened.
   "Win32_System_Console",
   "Win32_Storage_FileSystem",

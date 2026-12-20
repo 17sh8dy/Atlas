@@ -96,6 +96,27 @@ export interface TaskPlan {
    * depended on the failed one and lets unrelated steps run; for read-only recipes.
    */
   onFailure?: 'stop' | 'continue-independent';
+  /**
+   * What Atlas found out while preparing the plan and what it could not (2.10 Plan First exploration). Shown with the
+   * plan card so the person approves a plan together with its assumptions. A few lines, already scrubbed.
+   */
+  briefing?: string;
+  /** The same briefing as parts, so a card can lay it out (the text above stays for anything that shows only text). */
+  brief?: PlanBrief;
+}
+
+/** What Plan First exploration found, in parts (2.10). Every string is already scrubbed and short. */
+export interface PlanBrief {
+  summary: string;
+  /** What was looked at (read-only), one short phrase each. */
+  looked: string[];
+  /** What Atlas is not sure about: the assumptions the person approves with the plan. */
+  unknowns: string[];
+  /**
+   * Set on the card of a resumed plan that already finished some steps: things HAVE changed, so the card must not say
+   * "nothing has been changed yet"; the steps it lists are what is left. Never stored on the task.
+   */
+  resumed?: boolean;
 }
 
 export interface TaskStep extends TaskStepSpec {
@@ -119,7 +140,28 @@ export interface TaskStep extends TaskStepSpec {
   reason?: string;
 }
 
+/**
+ * A two-hour continuation checkpoint (2.10, MASTER-PLAN section 18): a progress summary and saved state, never a pause
+ * and never permission. Short, scrubbed text only.
+ */
+export interface TaskCheckpoint {
+  at: number;
+  /** How long the task had been working when this was made. */
+  elapsedMs: number;
+  done: string[];
+  /** What it was in the middle of. */
+  current?: string;
+  unfinished: string[];
+  decisions: string[];
+  discoveries: string[];
+  /** Blockers, and anything that needs the person's permission. */
+  blockers: string[];
+  next?: string;
+}
+
 export interface Task {
+  /** Two-hour checkpoints made while it ran, newest last (a few kept). */
+  checkpoints?: TaskCheckpoint[];
   id: string;
   goal: string;
   source: TaskPlan['source'];
@@ -128,6 +170,9 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   steps: TaskStep[];
+  /** Copied from the plan: shown on the approval card, kept so a resumed task shows the same assumptions. */
+  briefing?: string;
+  brief?: PlanBrief;
 }
 
 export const FINISHED_TASK_STATUSES: readonly TaskStatus[] = ['done', 'partial', 'failed', 'cancelled'];

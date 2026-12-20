@@ -88,7 +88,7 @@ export function createCatalogFileSkills(platform: Platform, memory?: Memory): Sk
     label: 'Find files by type, size or age',
     icon: '🔎',
     domain: 'files',
-    description: 'Files in a folder (and below it) that match an extension, a size, or an age — for example every PDF over 5 MB, or videos older than 90 days. Newest first.',
+    description: 'Files in a folder (and below it) that match an extension, a size, or an age — for example every PDF over 5 MB, or videos older than 90 days. Newest first. It does not search by name or by what is written inside files: for that use files.searchContent.',
     needs: ['fs'],
     risk: 'safe',
     examples: ['find all pdfs in downloads', 'find mp4 files bigger than 500 mb in videos'],
@@ -114,7 +114,7 @@ export function createCatalogFileSkills(platform: Platform, memory?: Memory): Sk
         limit: 40,
       };
       if (q.ext === undefined && q.minBytes === undefined && q.maxBytes === undefined && q.modifiedWithinDays === undefined && q.olderThanDays === undefined) {
-        return { ok: false, error: 'Say what to look for — a type (like pdf), a size, or an age.' };
+        return { ok: false, error: 'Say what to look for — a type (like pdf), a size, or an age. (To find a file by words written inside it, use “search inside files”.)' };
       }
       try {
         const r = await platform.findFiles!(q);

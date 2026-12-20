@@ -21,7 +21,7 @@ import { scoreSkills, tokenize } from '../skills/router';
 import type { SkillRegistry } from '../skills/registry';
 import { describeSkill, type CapabilityDescriptor } from './describe';
 import { FAMILIES, familyInfo, familyOf, type Family, type FamilyId } from './families';
-import { SYNONYM_GROUPS } from './vocabulary';
+import { PHRASE_HINTS, SYNONYM_GROUPS } from './vocabulary';
 
 /** stemmed word → every OTHER stemmed word it can stand for. Built once. */
 const WIDEN: Map<string, string[]> = (() => {
@@ -41,6 +41,8 @@ export function synonymsOf(query: string): string {
   const words = tokenize(query);
   const extra: string[] = [];
   for (const w of words) for (const o of WIDEN.get(w) ?? []) if (!words.includes(o)) extra.push(o);
+  // A phrase that means a capability none of its words names ("call it X" is a rename). Same weight as a synonym.
+  for (const [re, word] of PHRASE_HINTS) if (re.test(query)) for (const s of tokenize(word)) if (!words.includes(s)) extra.unshift(s);
   // Capped so a long sentence of common verbs cannot swamp what the person actually said.
   return [...new Set(extra)].slice(0, 40).join(' ');
 }

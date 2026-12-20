@@ -3,8 +3,9 @@
  * Engine with a scripted model. What must hold:
  *   · a request the rules understand completely is untouched;
  *   · a chained request the rules only half understand is not run as just its first half when a model is there;
- *   · an unfamiliar job made of Atlas's capabilities is OFFERED to the agent on a card, in every execution mode,
- *     and nothing happens on a "no";
+ *   · an unfamiliar job made of Atlas's capabilities goes to the agent (Do It / Do It +: no starting card; Plan First and
+ *     Confirm Actions: a card first),
+ *     and anything destructive it chooses still asks;
  *   · text/chat requests are never offered; with no model nothing new happens except the honest note.
  */
 import { describe, expect, test } from 'vitest';
@@ -62,24 +63,33 @@ function rig(opts: { model: boolean; mode?: 'doIt' | 'doItPlus' | 'confirmAction
 const JOB = 'check how much space my downloads folder uses and then clean out the temp files';
 
 describe('offering the agent', () => {
-  test('a chained job the rules cannot fully do is offered on a card, in every execution mode', async () => {
-    for (const mode of ['doIt', 'doItPlus', 'confirmActions'] as const) {
-      const r = rig({ model: true, mode, confirmAnswers: [false] });
+  // 2.10 (Brandon, 2026-10-28): no "step by step?" card in Do It / Do It +; Plan First and Confirm Actions keep it.
+  test('Do It and Do It +: a chained job the rules cannot fully do starts the agent with no starting card', async () => {
+    for (const mode of ['doIt', 'doItPlus'] as const) {
+      const r = rig({ model: true, mode });
       await r.engine.ask(JOB, r.io);
-      expect(r.cards.some((c) => /Work this out step by step/.test(c)), mode).toBe(true);
-      expect(r.ran, `${mode}: nothing runs on a no`).toEqual([]);
+      expect(r.cards.filter((c) => /step by step/.test(c)), mode).toEqual([]);
+      expect(r.prompts.some((p) => /general task agent/.test(p)), `${mode}: the agent ran`).toBe(true);
     }
   });
 
-  test('on a yes the agent runs, and each of its actions still asks (cautious)', async () => {
+  test('Confirm Actions: the job is offered on a card first, and nothing runs on a no', async () => {
+    const r = rig({ model: true, mode: 'confirmActions', confirmAnswers: [false] });
+    await r.engine.ask(JOB, r.io);
+    expect(r.cards.some((c) => /Work this out step by step/.test(c))).toBe(true);
+    expect(r.ran).toEqual([]);
+    expect(r.prompts.filter((p) => /general task agent/.test(p))).toEqual([]);
+  });
+
+  test('the agent starts without a card, but a delete it chooses still asks, and a no stops it', async () => {
     const r = rig({
       model: true, mode: 'doIt',
       agentReplies: ['{"skill":"files.delete","args":{"path":"C:/x/old.txt"}}', '{"done":true,"summary":"cleaned"}'],
-      confirmAnswers: [true, false],
+      confirmAnswers: [false],
     });
     await r.engine.ask('check how much space my downloads folder uses and then delete the old installers', r.io);
-    // The first card started the agent; the second was the zip action, which the person declined.
-    expect(r.cards.length).toBeGreaterThanOrEqual(2);
+    expect(r.cards.filter((c) => /step by step/.test(c))).toEqual([]);
+    expect(r.cards.length).toBeGreaterThanOrEqual(1);
     expect(r.ran).not.toContain('files.delete');
   });
 
@@ -135,10 +145,11 @@ describe('a model plan is held to the same standard', () => {
   const HALF = JSON.stringify({ intent: 'x', confidence: 0.9, steps: [{ skill: 'files.createFolder', args: { path: 'C:/x/reports' } }] });
   const TWO_JOBS = 'create a folder called reports in C:/x and then move big.log into it';
 
-  test('a one-step plan for a two-job request is offered to the agent, not run as the whole answer', async () => {
-    const r = rig({ model: true, plannerReply: HALF, confirmAnswers: [false] });
+  test('a one-step plan for a two-job request goes to the agent, not run as the whole answer', async () => {
+    const r = rig({ model: true, plannerReply: HALF });
     await r.engine.ask(TWO_JOBS, r.io);
-    expect(r.cards.some((c) => /step by step/.test(c))).toBe(true);
+    // The planner's half plan did not run; the agent was asked instead (it replied "done" with nothing to run).
+    expect(r.prompts.some((p) => /general task agent/.test(p))).toBe(true);
     expect(r.ran).toEqual([]);
   });
 
@@ -158,7 +169,7 @@ describe('the Universal Agent switch (off means off)', () => {
   test('off: no offer appears for a job that is offered when on', async () => {
     const on = rig({ model: true, confirmAnswers: [false] });
     await on.engine.ask(JOB, on.io);
-    expect(on.cards.some((c) => /step by step/.test(c))).toBe(true);
+    expect(on.prompts.some((p) => /general task agent/.test(p))).toBe(true);
     const off = rig({ model: true, enabled: false, confirmAnswers: [false] });
     await off.engine.ask(JOB, off.io);
     expect(off.cards.filter((c) => /step by step/.test(c))).toEqual([]);
@@ -184,7 +195,7 @@ describe('the Universal Agent switch (off means off)', () => {
   });
 });
 
-describe('the agent never inherits a permissive execution mode', () => {
+describe('the dangerous set asks whatever the mode', () => {
   test('even in Do It +, an action the agent chose asks first (explicit request)', async () => {
     const r = rig({ model: true, mode: 'doItPlus', agentReplies: ['{"skill":"files.delete","args":{"path":"C:/x/old.txt"}}', '{"done":true,"summary":"x"}'], confirmAnswers: [false] });
     await r.engine.ask('figure out how to delete the old file C:/x/old.txt', r.io);

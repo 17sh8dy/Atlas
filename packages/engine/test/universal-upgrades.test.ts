@@ -45,6 +45,17 @@ describe('shelf', () => {
   test('a coding goal pins only the code tools that exist', () => {
     expect(shelfFor('fix the bug in the parser', deps)).toEqual(['code.edit', 'test.run']);
   });
+  test('a goal that names a path can always list and read it (cd-explain, 2026-11-17)', () => {
+    const have = new Set(['files.list', 'files.readText', 'code.edit']);
+    const files = { skills: { get: (id: string) => (have.has(id) ? mk(id, id, []) : null) } };
+    expect(shelfFor('look at the project in D:\\Work\\app and tell me what it does', files)).toEqual(['files.list', 'files.readText']);
+    // A coding goal keeps only the coding shelf (the extra pin cost held-out tasks: A/B 2026-11-17).
+    expect(shelfFor('fix the bug in D:\\Work\\app', files)).toEqual(['files.readText', 'code.edit']);
+    expect(shelfFor('look at my project and tell me what it does', files)).toEqual([]);
+    // A request for a change keeps the change's own tools: no extra reading pinned (held-out A/B, 2026-11-17).
+    expect(shelfFor('put D:\\Work\\a.jpg and D:\\Work\\b.jpg into a new folder called pictures inside D:\\Work', files)).toEqual([]);
+    expect(shelfFor("what's in D:\\Work?", files)).toEqual(['files.list', 'files.readText']);
+  });
 });
 
 describe('advice and challenges', () => {

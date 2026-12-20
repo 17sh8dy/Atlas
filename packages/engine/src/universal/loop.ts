@@ -17,14 +17,17 @@
  *     instruction-like text cannot steer a later action;
  *   · the same failure twice changes tack, three times ends the task; a budget ends it regardless.
  *
- * It does not pick itself: nothing calls it unless the person asked Atlas to "figure out how to…"
- * (`agent.solve`), and it needs a model connected.
+ * It runs through `agent.solve`: when the person asks ("figure out how to…"), or, with the Universal Agent switch on,
+ * when the engine routes a job, a question about something on this PC, or a follow-up to it (engine.ts 2a, 3a, 3d).
+ * It needs a model connected. 2.10 added `find_capabilities` (ask for tools that were not shown), `ask_user` (one
+ * question to the person when it matters) and a line telling the model what the current mode lets it do.
  */
 
-import type { Skill, SkillContext } from '@atlas/core';
-import { runAgentTask, type AgentDeps, type AgentStepLog, type AgentStopReason, type AgentTaskReport } from '../agent/loop';
+import type { ExecutionMode, Skill, SkillContext } from '@atlas/core';
+import { FIND_VERB, runAgentTask, type AgentDeps, type AgentStepLog, type AgentStopReason, type AgentTaskReport } from '../agent/loop';
 import { CapabilityIndex } from '../capabilities';
 import { chainClauses } from './router';
+import { asksEvenInDoItPlus } from '../safety/dangerous';
 
 /** Enough for a real multi-step job, few enough to end a task that is going nowhere. */
 export const MAX_UNIVERSAL_ITERATIONS = 14;
@@ -88,11 +91,49 @@ export function vetDestructive(skill: Skill | null, args: Record<string, unknown
   return null;
 }
 
+/** Skills that write a NEW file at `path`. */
+const WRITES_NEW_FILE = new Set(['files.create', 'code.write']);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const baseName = (p: string) => p.slice(Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')) + 1);
+
+/**
+ * A file the request names to move or put somewhere must be moved, not stood in for. "put a.jpg and b.jpg into a new
+ * folder called pictures" was answered with `files.create pictures\a.jpg` (an EMPTY file), then a move of the real a.jpg
+ * that collided with it, leaving the original where it was (h-sort-two, 2026-11-21; the held-out check only asks that
+ * the files exist, so it sometimes passed like that). Refused: creating a file whose name the request mentions, at a
+ * place other than the exact path it names, unless the request asks to create that file ("create notes.txt",
+ * "make a file named todo.md"). It can only refuse, never change the action.
+ */
+export function vetStandIn(skillId: string, args: Record<string, unknown>, goal: string): string | null {
+  if (!WRITES_NEW_FILE.has(skillId)) return null;
+  const path = typeof args.path === 'string' ? args.path.trim() : '';
+  const name = baseName(path);
+  if (!name || !/\.[a-z0-9]{1,8}$/i.test(name)) return null;
+  const n = escapeRe(name);
+  // The request must mention this file by name (alone, or at the end of a path)...
+  const mentioned = new RegExp(String.raw`(?:^|[\s"“'(\\/])${n}(?=$|[\s"”'),.;:!?])`, 'i');
+  if (!mentioned.test(goal)) return null;
+  // ...not ask for it to be made...
+  const madeHere = new RegExp(
+    String.raw`\b(?:create|make|write|save|new|generate|add)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+)?(?:new\s+|blank\s+|empty\s+)?(?:(?:text|markdown|python|js|javascript|html|css|json|config)\s+)?(?:file|document|note|script|page)?\s*(?:called|named|as)?\s*["“']?(?:[a-z]:[\\/][^\s"']*[\\/])?${n}`,
+    'i',
+  );
+  if (madeHere.test(goal)) return null;
+  // ...and the request must be about putting it somewhere (a move, a sort, "into"). Otherwise this rule says nothing.
+  if (!/\b(?:move|put|place|sort|organi[sz]e|file\s+away|tidy|into|in\s+to)\b/i.test(goal)) return null;
+  // Writing exactly at a path the request names (e.g. "overwrite D:\x\a.txt with …") is not a stand-in.
+  if (goal.toLowerCase().includes(path.toLowerCase())) return null;
+  return `the request names ${name} as a file that already exists and should be moved; creating a new ${name} would leave an empty stand-in and the real file where it was. Use files.move (or files.copy if it asks to keep the original) on the existing file.`;
+}
+
 function paramList(skill: Skill): string {
   return Object.entries(skill.params ?? {})
     .map(([n, p]) => `${n}${p.required ? '' : '?'}:${p.type}${p.enum ? `[${p.enum.join('|')}]` : ''}`)
     .join(', ');
 }
+
+/** A goal that asks to be TOLD something rather than to have something done. */
+const ASKS_FOR_INFO = /^(?:what|which|who|whose|where|when|why|how|is|are|was|were|does|do|did|has|have|tell\s+me|show\s+me|explain|describe|summari[sz]e)\b|\?$/i;
 
 /** What a person is told about how far a task got, in Atlas's own words and never the model's. */
 export type Completion = 'verified' | 'reported' | 'partial' | 'nothing';
@@ -117,15 +158,34 @@ function observational(deps: { skills: { get(id: string): Skill | null } }, id: 
 export function assess(goal: string, steps: readonly AgentStepLog[], index: CapabilityIndex, deps: { skills: { get(id: string): Skill | null } }): Assessment {
   const ok = steps.filter((st) => st.ok);
   const parts = chainClauses(goal);
-  const unmet = parts.filter((part) => {
-    const candidates = new Set(index.search(part, { limit: 8 }).map((h) => h.skill.id));
-    return !ok.some((st) => candidates.has(st.skill));
-  });
+  // A one-part question ("what does it say?") answered by looking things up is covered by those looks, whatever the
+  // index makes of the sentence's words. A request for a CHANGE is never covered by reads alone.
+  const answeredQuestion = parts.length === 1 && ASKS_FOR_INFO.test(goal.trim()) && ok.length > 0 && ok.every((st) => observational(deps, st.skill));
+  const unmet = answeredQuestion
+    ? []
+    : parts.filter((part) => {
+        const candidates = new Set(index.search(part, { limit: 8 }).map((h) => h.skill.id));
+        return !ok.some((st) => candidates.has(st.skill));
+      });
   if (!ok.length) return { completion: 'nothing', unmet: parts };
+  // A request that names several things ("put a.jpg and b.jpg into a folder") is not done while one of them was
+  // never touched, however well the clause as a whole matches the actions that ran.
+  if (!answeredQuestion) for (const named of untouchedPaths(goal, ok)) unmet.push(`the item ${named}`);
   if (unmet.length) return { completion: 'partial', unmet };
   const changing = ok.filter((st) => !observational(deps, st.skill));
   const allConfirmed = changing.length > 0 && changing.every((st) => st.verified === 'confirmed');
   return { completion: changing.length === 0 || allConfirmed ? 'verified' : 'reported', unmet: [] };
+}
+
+/** Drive-letter paths the request spells out that no successful step's arguments mention (or sit inside). */
+export function untouchedPaths(goal: string, ok: readonly AgentStepLog[]): string[] {
+  const found = goal.match(/[A-Za-z]:[/\\][^\s"'<>|?*,;]*[^\s"'<>|?*,;.!)]/g) ?? [];
+  const slashes = /[/\\]+/g;
+  const named = [...new Set(found.map((p) => p.replace(/[/\\]+$/, '')))];
+  if (!named.length) return [];
+  const norm = (t: string) => t.replace(slashes, '/').toLowerCase();
+  const touched = ok.map((st) => norm(Object.values(st.args ?? {}).filter((v): v is string => typeof v === 'string').join(' | ')));
+  return named.filter((path) => !touched.some((t) => t.includes(norm(path))));
 }
 
 function stepLine(st: AgentStepLog, observed: boolean): string {
@@ -149,6 +209,13 @@ export function frameReport(
   deps: { skills: { get(id: string): Skill | null } },
 ): string {
   if (view.reason === 'no-provider' && !view.steps.length) return view.message;
+  // 2.10: a task that only LOOKED at things (a question about a file or a project) is answered with the answer
+  // first, then what it was based on. Nothing was changed, so there is nothing to confirm; the steps say what was read.
+  const okSteps = view.steps.filter((st) => st.ok);
+  if (view.reason === 'done' && view.message.trim() && okSteps.length && view.steps.every((st) => st.ok && observational(deps, st.skill))) {
+    return [view.message.trim(), '', 'Based on what I looked at:', ...view.steps.map((st) => stepLine(st, true))].join('\n');
+  }
+  if (view.reason === 'needs-input' && !okSteps.length) return view.message;
   const a = assess(goal, view.steps, index, deps);
   const headline: Record<Completion, string> = {
     verified: 'Done, and Atlas confirmed it.',
@@ -177,10 +244,40 @@ const CODING_SHELF = ['code.search', 'files.readText', 'code.edit', 'code.write'
 const CODE_CHANGES = /^(?:code\.(?:write|edit|replaceAll)|files\.(?:create|append))$/;
 const CODE_CHECKS = /^(?:build\.run|test\.run|build\.diagnose|project\.check|script\.(?:python|node))$/;
 
+/**
+ * 2.10: a goal that names a place on disk can always look at it. "look at the project in D:\x\app and tell me what it
+ * does" had project.detect, builders and calendar.add on the shelf but nothing that lists a folder or reads a file
+ * (`cd-explain`, every run). Both are safe and only look.
+ * ONLY for a request to be TOLD something about the place, never one asking for a change: pinned for every goal naming
+ * a path it cost held-out tasks (A/B 2026-11-17: 18/17/19 with, 19/19/19 without; for coding goals only it still cost
+ * the file-moving task). Narrowed twice on Brandon's call, so this choice was informed by held-out results; see
+ * docs/PLAN-2.10.md. The independent task set is the clean measure of it.
+ */
+const NAMES_A_PATH = /\b[A-Za-z]:[/\\]/;
+const READ_SHELF = ['files.list', 'files.readText'];
+/** Asks to be told something: "tell me", "what's in", "explain", "look at … and tell me", a question mark. */
+const ASKS_TO_BE_TOLD = /\b(?:tell\s+me|show\s+me|explain|describe|summari[sz]e|what(?:'s|\s+is|\s+are|\s+does|\s+do)|which|how\s+many|is\s+there|are\s+there)\b|\?\s*$/i;
+/** Asks for a change: then the shelf is the change's tools, not extra reading. */
+const ASKS_FOR_CHANGE = /\b(?:move|copy|rename|delete|remove|create|make|put|write|fix|edit|change|organi[sz]e|sort|install|run|build|add|replace|zip|unzip)\b/i;
+/** The read tools belong on the shelf for this goal: it names a place and only asks to be told about it. */
+export function wantsReadShelf(goal: string): boolean {
+  return NAMES_A_PATH.test(goal) && ASKS_TO_BE_TOLD.test(goal) && !ASKS_FOR_CHANGE.test(goal) && !CODING_GOAL.test(goal);
+}
+
 /** The tools pinned to the shelf for this goal, only those that exist and are not denied. */
-export function shelfFor(goal: string, deps: { skills: { get(id: string): Skill | null } }): string[] {
-  const ids = [...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []), ...(CODING_GOAL.test(goal) ? CODING_SHELF : [])];
-  return ids.filter((id) => !DENY.has(id) && deps.skills.get(id));
+export function shelfFor(
+  goal: string,
+  deps: { skills: { get(id: string): Skill | null; isAvailableId?(id: string): boolean } },
+): string[] {
+  const coding = CODING_GOAL.test(goal);
+  const ids = [
+    // With full access on, the command line is always to hand.
+    ...(deps.skills.isAvailableId?.('shell.full') ? ['shell.full'] : []),
+    ...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []),
+    ...(coding ? CODING_SHELF : []),
+    ...(wantsReadShelf(goal) ? READ_SHELF : []),
+  ];
+  return [...new Set(ids)].filter((id) => !DENY.has(id) && deps.skills.get(id));
 }
 
 /** Atlas's own advice after a step, shown outside the untrusted output. */
@@ -216,27 +313,83 @@ export function progressFor(goal: string, steps: readonly AgentStepLog[], index:
 /** Retry limits for a task that is going badly. */
 export const MAX_FAILED_ACTIONS = 4;
 
-export async function runUniversalTask(goal: string, deps: AgentDeps, ctx: SkillContext): Promise<AgentTaskReport> {
+/**
+ * What the person's execution mode lets the agent do, in one line the model reads every step. The point is
+ * confidence: the model chooses actions and Atlas's own rules decide what asks, so the model never needs to ask
+ * "may I?" itself. This only DESCRIBES the executor's rules; the executor still enforces them.
+ */
+export function permissionsFor(mode: ExecutionMode): string {
+  const common = 'You do not need to ask the user for permission: choose the action, and Atlas shows the user a card whenever its rules require one.';
+  switch (mode) {
+    case 'doItPlus':
+      return `Permissions (Do It +): reading, searching, writing and editing files, building and running tests run straight away. Deleting, installing, pushing, ending programs and power actions show the user a card. ${common}`;
+    case 'planFirst':
+    case 'confirmActions':
+      return `Permissions (${mode === 'planFirst' ? 'Plan First' : 'Confirm Actions'}): reading and searching run straight away; every action that changes something shows the user a card first. ${common}`;
+    default:
+      return `Permissions (Do It): reading, searching and looking things up run straight away; ordinary file work in the user's Allowed Folders runs too; other changes show the user a card. ${common}`;
+  }
+}
+
+/** What the model is told while exploring for Plan First (the executor's rules are unchanged and still enforced). */
+export const EXPLORE_PERMISSIONS =
+  'Plan First, exploration: you may only LOOK (reading, listing, searching, checking) and you cannot change anything yet. Find out what you need: real paths, names, what exists, what is installed. Then END the task with propose_plan, listing the exact actions in order with arguments you have verified. Nothing in the plan runs until the user approves it. Say in "unknowns" what you could not find out; if something blocking is missing, ask with ask_user instead.';
+
+export async function runUniversalTask(
+  goal: string,
+  deps: AgentDeps,
+  ctx: SkillContext,
+  /** `context`: Atlas's record of the previous request, for a follow-up ("fix that"). Shown every step, never part of the goal. */
+  /** `toolHint`: the tools and names the earlier request touched; only used to choose the shelf (set by Atlas). */
+  extra: { context?: string; explore?: boolean; toolHint?: string } = {},
+): Promise<AgentTaskReport> {
   const index = new CapabilityIndex(deps.skills);
   /** Everything that has been offered so far in this task (an earlier step's tool may be wanted again). */
   const offered = new Set<string>();
   const shelf = shelfFor(goal, deps);
+  // A bigger model gets a longer job (agent/scale.ts); with no size known, the long-standing default.
+  const maxIterations = Math.max(MAX_UNIVERSAL_ITERATIONS, deps.scale?.maxIterations ?? 0);
+  // Plan First exploration: the task may only LOOK (verified read-only actions), then must end with a plan. Whether a
+  // skill merely looks is judged from its declared risk and the dangerous set, never from the model's description.
+  const explore = extra.explore === true;
+  const mayRun = (id: string): boolean => !explore || (observational(deps, id) && !asksEvenInDoItPlus({ id }));
 
   return runAgentTask(
     goal,
     {
       role: 'general task agent',
-      maxIterations: MAX_UNIVERSAL_ITERATIONS,
-      maxFailures: MAX_FAILED_ACTIONS,
+      maxIterations,
+      maxFailures: Math.max(MAX_FAILED_ACTIONS, Math.floor(maxIterations / 3)),
+      permissions: explore ? EXPLORE_PERMISSIONS : permissionsFor(deps.getExecutionMode()),
+      ...(explore ? { proposePlan: { allow: (id: string) => !DENY.has(id) && Boolean(deps.skills.get(id)) } } : {}),
+      askUser: true,
+      discover: (need) => {
+        const lines: string[] = [];
+        for (const { skill } of index.search(need, { limit: 8 })) {
+          if (DENY.has(skill.id)) continue;
+          offered.add(skill.id);
+          lines.push(`${skill.id}(${paramList(skill)}) — ${skill.description}`);
+        }
+        return lines.join('\n');
+      },
       verifyProjectChanges: false,
-      context: {},
-      allow: (skillId) => offered.has(skillId) && !DENY.has(skillId),
-      vet: (skillId, args, g) => vetDestructive(deps.skills.get(skillId), args, g),
+      context: extra.context ? { 'Earlier in this conversation': extra.context } : {},
+      allow: (skillId) => offered.has(skillId) && !DENY.has(skillId) && mayRun(skillId),
+      // What native tool calling may name this step: exactly what the text catalog offers, nothing wider.
+      shelf: () => [...offered].filter((id) => !DENY.has(id) && mayRun(id)),
+      vet: (skillId, args, g) => vetDestructive(deps.skills.get(skillId), args, g) ?? vetStandIn(skillId, args, g),
       // "Done" is checked against the executor's record. Up to twice the model is sent back to do the missing part
       // or to say what blocks it; the report then states what is and is not done whatever it answers.
       dynamicContext: (view) => progressFor(goal, view?.steps ?? [], index, deps),
-      hintFor: (skillId, _text, ok) => adviceFor(skillId, ok),
+      // A two-hour checkpoint's "still to do": the same assessment "done" is checked against.
+      remaining: (steps) => assess(goal, steps, index, deps).unmet,
+      hintFor: (skillId, _text, ok) =>
+        explore && ok
+          ? `Once you know the real, full paths of everything the job needs, END with propose_plan now. Do not keep re-checking what you already know.`
+          : adviceFor(skillId, ok),
       challengeDone: ({ goal: g, steps }) => {
+        // Exploring changes nothing by design, so "nothing that ran covers the request" would be true and useless.
+        if (explore) return null;
         const a = assess(g, steps, index, deps);
         if (!a.unmet.length) return jobChallenge(g, steps);
         // Point at the offered action that fits the first missing part, with the arguments it takes: a small model
@@ -248,13 +401,15 @@ export async function runUniversalTask(goal: string, deps: AgentDeps, ctx: Skill
       },
       frame: ({ message, steps, reason }) => frameReport(goal, { message, steps, reason }, index, deps),
       extraInstruction:
-        'only these are available right now; the list changes as the task goes. Prefer the most specific one. Use powershell.run only if nothing else fits. Never pick an action that removes or ends something unless the request names exactly what to remove; if nothing offered does exactly what was asked, reply done and say what is missing. Each part of the request needs its own action: never say a part is done, or "implied", unless an action ran for it. Copy every path exactly as written in the goal; never shorten, guess or invent one. After a failure change what you do (another tool, other wording or arguments), never repeat the same call. For anything about the outside world, search first, open the best pages and name them; never answer from memory. After changing code, run a build, test or check before saying done',
+        `these are the best matches right now, and the list follows the task as it goes; if none fits, use ${FIND_VERB}. Prefer the most specific action, and use powershell.run only when nothing else fits. Give each part of the request its own action, and call a part done only when an action ran for it. Copy every path exactly as written in the goal. Remove or end only what the request names exactly. After a failure, read the error, then try a different action or different arguments. For current or unfamiliar facts, search, open the best page and name it. After changing code, run a build, test or check before saying done`,
       noProviderMessage:
         'Working a task out step by step needs an AI model connected: turn one on in Settings → Intelligence, then ask again.',
       select({ goal: g, recent, steps }) {
         // Follow the first part of the request nothing has covered yet, so the shelf moves with the job.
         const focus = steps?.length ? assess(g, steps, index, deps).unmet[0] : undefined;
-        const query = [focus ?? '', g, ...recent].join(' ').slice(0, 600);
+        // A follow-up ("what does it say?") means nothing to the index on its own; what the previous request touched
+        // (its tools and paths) is what says which tools are wanted.
+        const query = [focus ?? '', g, (extra.toolHint ?? extra.context ?? '').replace(/\s+/g, ' ').slice(0, 300), ...recent].join(' ').slice(0, 900);
         const { hits } = index.disclose(query, { limit: CATALOG_SIZE });
         const lines: string[] = [];
         const show = (skill: Skill) => {

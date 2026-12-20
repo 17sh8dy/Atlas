@@ -63,6 +63,8 @@ pub enum Request {
     ResumeProvider { kind: String, host: String },
     RaiseCap { host: String },
     ResetStats,
+    FullAccessOn,
+    AdminCommand { shell: &'static str, script: String, why: &'static str },
 }
 
 /// Strip what could be used to forge or hide text in a dialog, and bound the length.
@@ -83,6 +85,27 @@ pub(crate) fn clean(s: &str) -> String {
     } else {
         out
     }
+}
+
+/// A script as it is shown in a question: every line marked as the script's own, so it cannot pose
+/// as Atlas's wording, with the characters that hide or reorder text removed.
+fn quoted(script: &str) -> String {
+    script
+        .lines()
+        .map(|line| {
+            let shown: String = line
+                .chars()
+                .map(|c| match c {
+                    '\t' => ' ',
+                    c if c.is_control() => ' ',
+                    '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' => ' ',
+                    c => c,
+                })
+                .collect();
+            format!("  > {shown}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 impl Request {
@@ -145,6 +168,13 @@ impl Request {
             Request::ResetStats => {
                 "Atlas is asking to erase your usage statistics and start counting from zero.\n\nThis cannot be undone. Choose Yes only if you just asked for this in Atlas's Stats page.".to_string()
             }
+            Request::FullAccessOn => format!(
+                "Atlas is asking for full access to this PC.\n\nWhile it is on, Atlas can run any PowerShell or Command Prompt command as administrator, anywhere on this computer. Allowed Folders do not limit these commands. Atlas asks first only for the ones it recognises as risky.\n\n{SOURCE}"
+            ),
+            Request::AdminCommand { shell, script, why } => format!(
+                "Atlas is asking to run this in {shell} as administrator.\n\n{why}\n\n{}\n\nChoose Yes only if you want exactly this to run.",
+                quoted(script)
+            ),
             Request::StopKey { label } => format!(
                 "Atlas is asking to change the emergency-stop key to:\n\n{}\n\nThis is the key that stops everything Atlas is doing.\n\n{SOURCE}",
                 clean(label)
@@ -442,6 +472,8 @@ mod tests {
             Request::ProviderAdd { kind: "openai-compatible".into(), host: "api.example.com".into() },
             Request::ProviderBind { kind: "anthropic".into(), host: "api.anthropic.com".into(), was: Some("old.example".into()) },
             Request::StopKey { label: "F9".into() },
+            Request::FullAccessOn,
+            Request::AdminCommand { shell: "PowerShell", script: "del x".into(), why: "It deletes." },
         ];
         for r in reqs {
             let b = r.body();
@@ -548,6 +580,7 @@ mod tests {
         ("provider_bindings.rs", "provider_resume"),
         ("provider_bindings.rs", "provider_set_caps"),
         ("halt.rs", "set_halt_shortcut"),
+        ("full_access.rs", "full_access_set"),
     ];
 
     /// Trust-changing commands that deliberately do not ask, and why. Each only *withdraws* reach.

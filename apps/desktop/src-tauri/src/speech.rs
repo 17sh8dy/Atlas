@@ -325,17 +325,70 @@ pub fn speech_voices(app: tauri::AppHandle) -> Vec<SpeechVoice> {
     // `kokoro::voices` is empty when the refined engine is absent *and* when
     // only some of its voice files were fetched — it reports what can actually
     // be spoken, one voice at a time, so there is no separate gate here.
-    let mut all = crate::kokoro::voices(&app);
-    // Piper needs a gate, because its own list is a fixed table of speakers
-    // inside one model: either all eight can be spoken or none can. Without
-    // this the table was returned unconditionally, so a build missing the
-    // engine still offered eight voices — the same lie the refined side used
-    // to tell, and the reason `Voice.tsx`'s "no speech engine" branch could
-    // never actually appear.
-    if available(&app) {
-        all.extend(voices());
+    //
+    // Every engine is asked what it can speak right now, in picker order (the better answer first). Piper's own
+    // adapter gates its fixed table of speakers on `available`, for the same reason it always was: either all eight
+    // can be spoken or none can, and a build missing the engine must not offer eight voices that can only fail.
+    let host = crate::speech_engine::Host { app: Some(&app) };
+    crate::speech_engine::engines().iter().flat_map(|e| e.voices(&host)).collect()
+}
+
+/// Piper behind the shared engine interface. A wrapper only: its synthesis is `synthesize` above, unchanged.
+pub struct PiperEngine;
+
+impl crate::speech_engine::SpeechEngine for PiperEngine {
+    fn id(&self) -> &'static str {
+        "piper"
     }
-    all
+
+    fn label(&self) -> &'static str {
+        "Piper (fast, built in)"
+    }
+
+    fn voice_prefix(&self) -> Option<&'static str> {
+        // The fallback: it owns every id that carries no other engine's prefix.
+        None
+    }
+
+    fn capabilities(&self) -> crate::speech_engine::EngineCaps {
+        crate::speech_engine::EngineCaps {
+            // A child process per utterance, writing a file: the clip exists whole or not at all.
+            streaming: false,
+            cancellable: false,
+            resident: false,
+            voice_selection: true,
+            pace_control: true,
+        }
+    }
+
+    fn footprint(&self) -> crate::speech_engine::Footprint {
+        // Bundled with the app; sizes not measured here, so not claimed.
+        crate::speech_engine::Footprint { download_mb: None, disk_mb: None, ram_mb: None }
+    }
+
+    fn availability(&self, host: &crate::speech_engine::Host) -> crate::speech_engine::Availability {
+        match host.app {
+            Some(app) if available(app) => crate::speech_engine::Availability::ready(),
+            _ => crate::speech_engine::Availability::missing("The built-in voice files are missing."),
+        }
+    }
+
+    fn voices(&self, host: &crate::speech_engine::Host) -> Vec<SpeechVoice> {
+        match host.app {
+            Some(app) if available(app) => voices(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn can_speak(&self, host: &crate::speech_engine::Host, _voice_id: Option<&str>) -> bool {
+        // An unknown id becomes the default speaker, so any id is speakable while the engine is.
+        host.app.is_some_and(available)
+    }
+
+    fn synthesize(&self, host: &crate::speech_engine::Host, req: &crate::speech_engine::SynthRequest) -> Result<Vec<u8>, String> {
+        let app = host.app.ok_or("The speech engine isn't installed.")?;
+        synthesize(app, req.text, req.voice_id.map(str::to_string), req.pace)
+    }
 }
 
 /// Synthesise, and hand back the audio itself.
@@ -377,23 +430,11 @@ pub async fn synthesize_speech(
     // runtime's thread regardless, so a long reply can never stall the
     // window's event loop.
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        let refined = voice_id
-            .as_deref()
-            .is_some_and(|id| id.starts_with(REFINED_PREFIX));
-
-        // `can_speak` rather than `available`, so that a refined id whose own
-        // voice file was never fetched takes the piper fallback below instead
-        // of erroring — which is what this function's doc comment has always
-        // promised, and what `available` was too coarse to deliver.
-        if refined && crate::kokoro::can_speak(&app, voice_id.as_deref()) {
-            crate::kokoro::synthesize(&app, &text, voice_id, pace)
-        } else {
-            // Piper has no idea what a refined id means, and would silently
-            // use its own default speaker for it. Clearing it says the same
-            // thing explicitly.
-            let fallback = if refined { None } else { voice_id };
-            synthesize(&app, &text, fallback, pace)
-        }
+        // The engine is chosen by the voice id, exactly as before (see `speech_engine::route`): `can_speak` rather
+        // than `available`, so a refined id whose own voice file was never fetched takes the Piper fallback with the
+        // id cleared instead of erroring.
+        let cancel = crate::speech_engine::CancelToken::new();
+        crate::speech_engine::synthesize_routed(&app, &text, voice_id, pace, &cancel)
     })
     .await
     .map_err(|e| format!("The speech task failed: {e}"))??;

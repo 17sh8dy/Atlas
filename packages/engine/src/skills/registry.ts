@@ -30,6 +30,17 @@ export interface RegistryOptions {
   capabilities?: () => readonly CapabilityName[];
 }
 
+/** Skills whose results carry text that did not come from the person. */
+const OUTSIDE_TEXT = /^(?:research\.|web\.|files\.(?:read|search|summari)|code\.|docs\.|screen\.|uia\.|ui\.|clipboard\.|terminal\.read|git\.)/;
+/** A command that prints what is inside something. */
+const PRINTS_CONTENT = /\b(?:get-content|gc|type|cat|select-string|findstr|more|import-csv|get-clipboard|get-winevent|get-eventlog)\b/i;
+
+function readsOutsideContent(id: string, args: SkillArgs): boolean {
+  if (OUTSIDE_TEXT.test(id)) return true;
+  if (id !== 'shell.full' && id !== 'powershell.run') return false;
+  return PRINTS_CONTENT.test(String(args.command ?? args.script ?? ''));
+}
+
 export class SkillRegistry {
   private readonly skills = new Map<string, Skill>();
   private readonly capabilitiesOf: () => readonly CapabilityName[];
@@ -60,6 +71,34 @@ export class SkillRegistry {
 
   all(): Skill[] {
     return [...this.skills.values()];
+  }
+
+  private requestCount = 0;
+  private outsideReadAt = Number.NEGATIVE_INFINITY;
+
+  /** A new request from the person (see `readOutsideContentRecently`). */
+  beginRequest(): void {
+    this.requestCount += 1;
+  }
+
+  /**
+   * Has this request, or the one before it, read text Atlas did not get from the person: a web page, a
+   * search result, a file, the screen, the clipboard, a command's output about a file? Such text can carry
+   * instructions, so full access asks before acting on a model that has just read it.
+   */
+  readOutsideContentRecently(): boolean {
+    return this.outsideReadAt >= this.requestCount - 1;
+  }
+
+  /** Outside text reached the model by a route that is not a skill (an attached file, say). */
+  noteOutsideContent(): void {
+    this.outsideReadAt = this.requestCount;
+  }
+
+  /** Registered and usable right now. */
+  isAvailableId(id: string): boolean {
+    const skill = this.skills.get(id);
+    return skill !== undefined && this.isAvailable(skill);
   }
 
   /** True when every capability this skill declares is present. */
@@ -111,7 +150,9 @@ export class SkillRegistry {
       );
       return {
         ok: false,
-        error: `${skill.label} isn't available here (needs ${missing.join(', ')}).`,
+        error: missing.includes('full-access')
+          ? 'Full access is off. You can turn it on in Settings, under General.'
+          : `${skill.label} isn't available here (needs ${missing.join(', ')}).`,
       };
     }
 
@@ -170,7 +211,9 @@ export class SkillRegistry {
     if (refusal) return { ok: false, error: refusal };
 
     try {
-      return await skill.run(check.args, ctx);
+      const result = await skill.run(check.args, ctx);
+      if (readsOutsideContent(id, check.args)) this.noteOutsideContent();
+      return result;
     } catch (err) {
       // Input the native side refused (a Windows permission screen, a window
       // above Atlas, something unidentifiable). It is a refusal, not a crash,

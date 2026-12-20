@@ -4,6 +4,8 @@ Phases are completed one at a time, in full. A phase is done when it typechecks,
 lints, has tests where the logic is non-trivial, and actually runs — not when
 the code exists.
 
+> **2.10 (2026-10):** the current plan, open bugs and remaining roadmap are in [PLAN-2.10.md](PLAN-2.10.md).
+
 ## Where things stand (2026-09-19)
 
 **Read this block first; the dated paragraphs after it are history and some of

@@ -524,6 +524,8 @@ export class Executor {
           ok: false,
           error: `I don't have an action called “${step.skill}”.`,
         });
+        // Never fail silently: a plan step naming a missing action used to end the turn with no reply at all.
+        ctx.say(this.phrasing.failed(`I don't have an action called “${step.skill}”, so I couldn't do that.`));
         if (stopOnError) aborted = true;
         continue;
       }
@@ -618,7 +620,7 @@ export class Executor {
           continue;
         }
 
-        if (preview.kind === 'proceed') {
+        if (preview.kind === 'proceed' || (preview.kind === 'ask' && preview.autoInDoItPlus === true && mode === 'doItPlus' && preview.fingerprint !== undefined)) {
           approvedPreview = preview.fingerprint;
         } else {
           const asked = this.phrasing.confirmPrompt(skill.description);

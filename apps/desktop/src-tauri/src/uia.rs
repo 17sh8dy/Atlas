@@ -110,6 +110,19 @@ fn child_at(
     unsafe { children.GetElement(index) }.map_err(|e| e.message())
 }
 
+/// Show Atlas's own pointer on the control about to be used (see `agent_cursor.rs`), then look at the
+/// emergency stop again, since that took a moment. A control with no place on screen (minimised,
+/// scrolled away) gets no pointer.
+fn show_pointer(el: &IUIAutomationElement, hwnd: HWND, press: bool) -> Result<(), String> {
+    let rect = unsafe { el.CurrentBoundingRectangle() }.unwrap_or_default();
+    let offscreen = unsafe { el.CurrentIsOffscreen() }.map(|b| b.as_bool()).unwrap_or(true);
+    let minimised = unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd) }.as_bool();
+    if !offscreen && !minimised && rect.right > rect.left && rect.bottom > rect.top {
+        crate::agent_cursor::point_at(hwnd, (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, press);
+    }
+    crate::halt::global().check()
+}
+
 /// Re-walk a path from the window's root, fresh, every time — see the module
 /// doc comment for why this is the whole addressing scheme.
 fn resolve_path(ui: &IUIAutomation, hwnd: HWND, path: &[i32]) -> Result<IUIAutomationElement, String> {
@@ -291,6 +304,7 @@ pub async fn uia_invoke(window_id: String, path: Vec<i32>) -> Result<bool, Strin
         let ui = automation()?;
         let hwnd = resolve_hwnd(&window_id)?;
         let element = resolve_path(&ui, hwnd, &path)?;
+        show_pointer(&element, hwnd, true)?;
 
         if let Ok(pattern) =
             unsafe { element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
@@ -331,6 +345,7 @@ pub async fn uia_set_expanded(window_id: String, path: Vec<i32>, expand: bool) -
             element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
         }
         .map_err(|_| "That control doesn't expand or collapse.".to_string())?;
+        show_pointer(&element, hwnd, true)?;
 
         if expand {
             unsafe { pattern.Expand() }
@@ -360,6 +375,7 @@ pub async fn uia_set_value(window_id: String, path: Vec<i32>, value: String) -> 
 
         let pattern = unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
             .map_err(|_| "That control doesn't accept text directly.".to_string())?;
+        show_pointer(&element, hwnd, false)?;
         unsafe { pattern.SetValue(&BSTR::from(value)) }.map_err(|e| e.message())?;
         Ok(true)
     })
@@ -486,6 +502,7 @@ pub async fn uia_append_value(window_id: String, path: Vec<i32>, text: String) -
         if unsafe { pattern.CurrentIsReadOnly() }.map(|b| b.as_bool()).unwrap_or(true) {
             return Err("UNSUPPORTED:That control is read-only.".to_string());
         }
+        show_pointer(&el, hwnd, false)?;
         let before = unsafe { pattern.CurrentValue() }.map(|b| b.to_string()).unwrap_or_default();
         let after_text = format!("{before}{text}");
         unsafe { pattern.SetValue(&BSTR::from(after_text.clone())) }
@@ -524,6 +541,7 @@ pub async fn uia_scroll(window_id: String, path: Vec<i32>, vertical: i32, horizo
         if (v != 0 && !can_v) || (h != 0 && !can_h) {
             return Err("UNSUPPORTED:That area does not scroll in that direction.".to_string());
         }
+        show_pointer(&el, hwnd, false)?;
         let step = |n: i32| {
             if n > 0 {
                 ScrollAmount_SmallIncrement

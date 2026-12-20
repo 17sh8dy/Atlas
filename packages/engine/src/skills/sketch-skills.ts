@@ -35,10 +35,27 @@ export function createSketchSkills(platform: Platform): Skill[] {
           required: false,
           description: 'what it shows, used for the file name',
         },
+        path: {
+          type: 'string',
+          required: false,
+          description: 'a full path ending in .svg, to save it there instead of in the Atlas Sketches folder',
+        },
       },
       async run(args) {
         const checked = sanitizeSvg(String(args.svg ?? ''));
         if (!checked.ok) return { ok: false, error: `I won't save that: ${checked.reason}.` };
+        const target = typeof args.path === 'string' ? args.path.trim() : '';
+        if (target) {
+          if (!/[.]svg$/i.test(target)) return { ok: false, error: 'The file name must end in .svg.' };
+          if (!platform.createFile) return { ok: false, error: "I can't write files here." };
+          try {
+            return (await platform.createFile(target, checked.svg))
+              ? { ok: true, message: `Saved ${target}` }
+              : { ok: false, error: `I couldn't save ${target}.` };
+          } catch (e) {
+            return { ok: false, error: e instanceof Error ? e.message : `I couldn't save ${target}.` };
+          }
+        }
         if (!platform.knownFolder || !platform.createFile)
           return { ok: false, error: "I can't write files here." };
         const pictures = await platform.knownFolder('pictures');

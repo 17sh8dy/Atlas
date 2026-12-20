@@ -37,8 +37,8 @@ export default tseslint.config(
     },
   },
   {
-    // Build scripts are plain Node ES modules, not browser code.
-    files: ['**/scripts/**/*.mjs'],
+    // Build scripts (and research measurement scripts kept with their data) are plain Node ES modules, not browser code.
+    files: ['**/scripts/**/*.mjs', 'docs/prototypes/**/*.mjs'],
     languageOptions: { globals: globals.node, sourceType: 'module' },
   },
   {

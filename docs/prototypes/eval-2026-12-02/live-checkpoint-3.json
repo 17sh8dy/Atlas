@@ -1,0 +1,153 @@
+{
+  "model": "qwen3.5:9b",
+  "checkpointMs": 3000,
+  "moveMs": 1500,
+  "firstOutcome": {
+    "ok": false,
+    "mode": "command",
+    "plan": {
+      "source": "ai",
+      "intent": "agent-solve",
+      "steps": [
+        {
+          "skill": "agent.solve",
+          "args": {
+            "goal": "move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs that is bigger than 1 KB into the folder C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big"
+          }
+        }
+      ],
+      "confidence": 0.6
+    },
+    "outcome": {
+      "ok": false,
+      "ran": 0,
+      "outcomes": [
+        {
+          "skill": "agent.solve",
+          "ok": false,
+          "message": "Partly done — move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs that is bigger than 1 KB into the folder C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big\n1 of 2 steps finished.\n1 reported done without a way to check.\n\n✓ Find files by type, size or age\n✗ Move — …ata\\Local\\Temp\\atlas-eval-0HNF5d\\logs\\<file_path_from_search> → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big — Move hit an error: ENOENT: no such file or directory, rename 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs\\<file_path_from_search>' -> 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big\\<file_path_from_search>'",
+          "data": {
+            "ok": false,
+            "message": "Move all .log files larger than 1KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs to C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big",
+            "steps": [
+              {
+                "skill": "files.search",
+                "args": {
+                  "where": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs",
+                  "ext": "log",
+                  "minBytes": 1024
+                },
+                "ok": true,
+                "summary": "🔎 8 matches for .log files over 1.0 KB in logs."
+              }
+            ],
+            "iterations": 1,
+            "stoppedBecause": "planned",
+            "plan": {
+              "summary": "Move all .log files larger than 1KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs to C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big",
+              "steps": [
+                {
+                  "skill": "files.search",
+                  "args": {
+                    "where": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs",
+                    "ext": "log",
+                    "minBytes": 1024
+                  },
+                  "why": "Get the list of .log files larger than 1KB to move"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs\\<file_path_from_search>",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big"
+                  },
+                  "why": "Move each file individually after getting real paths"
+                }
+              ],
+              "unknowns": []
+            },
+            "changed": [],
+            "refused": [],
+            "taskId": "t-mx6vyk0c-1",
+            "taskStatus": "partial"
+          },
+          "failure": "unknown"
+        }
+      ],
+      "aborted": true
+    }
+  },
+  "runSeconds": 22.496,
+  "resumeSeconds": 0.005,
+  "stoppedTask": {
+    "status": "partial",
+    "steps": [
+      "s1 files.search done",
+      "s2 files.move failed"
+    ]
+  },
+  "decisions": {},
+  "resumedStatus": "partial",
+  "movesBeforeResume": 1,
+  "movesOnResume": 0,
+  "afterStop": [
+    "Big/readme.md",
+    "logs/a.log",
+    "logs/b.log",
+    "logs/c.log",
+    "logs/d.log",
+    "logs/e.log",
+    "logs/f.log",
+    "logs/g.log",
+    "logs/h.log",
+    "notes.md"
+  ],
+  "after": [
+    "Big/readme.md",
+    "logs/a.log",
+    "logs/b.log",
+    "logs/c.log",
+    "logs/d.log",
+    "logs/e.log",
+    "logs/f.log",
+    "logs/g.log",
+    "logs/h.log",
+    "notes.md"
+  ],
+  "events": [
+    "run card: ⚠️ Run this plan? — Plan First: I looked around first (reading only) and nothing has been changed yet. Plan: Move all .log files larger than 1KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs to C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big Looked at: files.search. 1. Find files by type, si",
+    "run say: ⚠️ Move hit an error: ENOENT: no such file or directory, rename 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs\\<file_path_from_search>' -> 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big\\<file_path_from_search>'",
+    "run say: Partly done — move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs that is bigger than 1 KB into the folder C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big\n1 of 2 steps finished.\n1 reported done without a way to check.\n\n✓ Find files by type, size or age\n✗ Move — …ata\\Local\\Temp\\atlas-eval-0HNF5d\\logs\\<file_path_from_search> → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big — Move hit an error: ENOENT: no such file or directory, rename 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\logs\\<file_path_from_search>' -> 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-0HNF5d\\Big\\<file_path_from_search>'",
+    "run say: ⚠️ That didn't work."
+  ],
+  "checks": [
+    {
+      "name": "a plan ran through the task kernel",
+      "pass": false
+    },
+    {
+      "name": "at least one checkpoint was said while it ran",
+      "pass": false
+    },
+    {
+      "name": "checkpoints added no card (run 1 had exactly one card: the plan)",
+      "pass": true
+    },
+    {
+      "name": "stop left the task interrupted, with a checkpoint saved",
+      "pass": false
+    },
+    {
+      "name": "resume said the last checkpoint right before its one card",
+      "pass": false
+    },
+    {
+      "name": "resume ran only the moves that were left (none repeated)",
+      "pass": false
+    },
+    {
+      "name": "finished: the big logs are in Big, the small ones and notes.md untouched",
+      "pass": false
+    }
+  ]
+}

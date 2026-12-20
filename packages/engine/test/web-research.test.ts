@@ -244,7 +244,8 @@ describe('provider selection and fallback', () => {
     const out = (await r.run('What season of Fortnite is it?')) as { mode: string };
     expect(out.mode).toBe('chat');
     // With a model connected it falls through to a plain answer rather than a dead end.
-    expect(r.prompts[0]).toBe('What season of Fortnite is it?');
+    expect(r.prompts[0]).toMatch(/could not look anything up/);
+    expect(r.prompts[0]).toMatch(/What season of Fortnite is it[?]$/);
     expect(r.said.join('\n')).not.toMatch(/api key|configure|quota/i);
   });
 });

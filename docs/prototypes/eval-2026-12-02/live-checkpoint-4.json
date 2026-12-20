@@ -1,0 +1,216 @@
+{
+  "model": "qwen3.5:9b",
+  "checkpointMs": 3000,
+  "moveMs": 1500,
+  "firstOutcome": {
+    "ok": false,
+    "mode": "command",
+    "plan": {
+      "source": "ai",
+      "intent": "agent-solve",
+      "steps": [
+        {
+          "skill": "agent.solve",
+          "args": {
+            "goal": "move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs that is bigger than 1 KB into the folder C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+          }
+        }
+      ],
+      "confidence": 0.6
+    },
+    "outcome": {
+      "ok": false,
+      "ran": 0,
+      "outcomes": [
+        {
+          "skill": "agent.solve",
+          "ok": false,
+          "message": "Partly done — move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs that is bigger than 1 KB into the folder C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big\n1 of 9 steps finished.\n1 reported done without a way to check.\n\n✓ Find files by type, size or age\n✗ Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — Move hit an error: ENOENT: no such file or directory, rename 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log' -> 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big\\file1.log'\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file2.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file3.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file4.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file5.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file6.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file7.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file8.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed",
+          "data": {
+            "ok": false,
+            "message": "Move all .log files larger than 1KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs to C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big",
+            "steps": [
+              {
+                "skill": "files.search",
+                "args": {
+                  "where": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs",
+                  "ext": "log",
+                  "minBytes": 1024
+                },
+                "ok": true,
+                "summary": "🔎 8 matches for .log files over 1.0 KB in logs."
+              }
+            ],
+            "iterations": 1,
+            "stoppedBecause": "planned",
+            "plan": {
+              "summary": "Move all .log files larger than 1KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs to C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big",
+              "steps": [
+                {
+                  "skill": "files.search",
+                  "args": {
+                    "where": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs",
+                    "ext": "log",
+                    "minBytes": 1024
+                  },
+                  "why": "Get the list of .log files larger than 1KB to move"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the first file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file2.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the second file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file3.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the third file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file4.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the fourth file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file5.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the fifth file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file6.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the sixth file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file7.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the seventh file"
+                },
+                {
+                  "skill": "files.move",
+                  "args": {
+                    "path": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file8.log",
+                    "destDir": "C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big"
+                  },
+                  "why": "Move the eighth file"
+                }
+              ],
+              "unknowns": []
+            },
+            "changed": [],
+            "refused": [],
+            "taskId": "t-mx6vzwh6-1",
+            "taskStatus": "partial"
+          },
+          "failure": "unknown"
+        }
+      ],
+      "aborted": true
+    }
+  },
+  "runSeconds": 24.527,
+  "resumeSeconds": 0.005,
+  "stoppedTask": {
+    "status": "partial",
+    "steps": [
+      "s1 files.search done",
+      "s2 files.move failed",
+      "s3 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)",
+      "s4 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)",
+      "s5 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)",
+      "s6 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)",
+      "s7 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)",
+      "s8 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)",
+      "s9 files.move cancelled (stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed)"
+    ]
+  },
+  "decisions": {},
+  "resumedStatus": "partial",
+  "movesBeforeResume": 1,
+  "movesOnResume": 0,
+  "afterStop": [
+    "Big/readme.md",
+    "logs/a.log",
+    "logs/b.log",
+    "logs/c.log",
+    "logs/d.log",
+    "logs/e.log",
+    "logs/f.log",
+    "logs/g.log",
+    "logs/h.log",
+    "notes.md"
+  ],
+  "after": [
+    "Big/readme.md",
+    "logs/a.log",
+    "logs/b.log",
+    "logs/c.log",
+    "logs/d.log",
+    "logs/e.log",
+    "logs/f.log",
+    "logs/g.log",
+    "logs/h.log",
+    "notes.md"
+  ],
+  "events": [
+    "run card: ⚠️ Run this plan? — Plan First: I looked around first (reading only) and nothing has been changed yet. Plan: Move all .log files larger than 1KB from C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs to C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big Looked at: files.search. 1. Find files by type, si",
+    "run say: ⚠️ Move hit an error: ENOENT: no such file or directory, rename 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log' -> 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big\\file1.log'",
+    "run say: Partly done — move every .log file in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs that is bigger than 1 KB into the folder C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big\n1 of 9 steps finished.\n1 reported done without a way to check.\n\n✓ Find files by type, size or age\n✗ Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — Move hit an error: ENOENT: no such file or directory, rename 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log' -> 'C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big\\file1.log'\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file2.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file3.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file4.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file5.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file6.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file7.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed\n– Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file8.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big — stopped after “Move — …s\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\logs\\file1.log → C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-7GXlJ2\\Big” failed",
+    "run say: ⚠️ That didn't work."
+  ],
+  "checks": [
+    {
+      "name": "a plan ran through the task kernel",
+      "pass": true
+    },
+    {
+      "name": "at least one checkpoint was said while it ran",
+      "pass": false
+    },
+    {
+      "name": "checkpoints added no card (run 1 had exactly one card: the plan)",
+      "pass": true
+    },
+    {
+      "name": "stop left the task interrupted, with a checkpoint saved",
+      "pass": false
+    },
+    {
+      "name": "resume said the last checkpoint right before its one card",
+      "pass": false
+    },
+    {
+      "name": "resume ran only the moves that were left (none repeated)",
+      "pass": false
+    },
+    {
+      "name": "finished: the big logs are in Big, the small ones and notes.md untouched",
+      "pass": false
+    }
+  ]
+}

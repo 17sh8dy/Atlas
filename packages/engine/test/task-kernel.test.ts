@@ -587,6 +587,30 @@ describe('every step passes through the validated executor', () => {
     expect(task.status).toBe('done');
   });
 
+  test('Plan First: resuming a plan whose next steps depend on finished ones shows the plan card once (no per-step cards)', async () => {
+    const storage = memoryStorage();
+    const r = rig((ran) => [read('t.first')(ran), write('t.w1')(ran), write('t.w2')(ran)], { mode: 'planFirst', storage });
+    const stopped: Task = {
+      id: 'half',
+      goal: 'half done',
+      source: 'recipe',
+      onFailure: 'stop',
+      status: 'interrupted',
+      createdAt: 1,
+      updatedAt: 2,
+      steps: [
+        { id: 'a', skill: 't.first', args: {}, label: 'a', status: 'done', attempts: 1, safeToRepeat: true },
+        { id: 'b', skill: 't.w1', args: {}, label: 'b', status: 'pending', attempts: 0, safeToRepeat: false, dependsOn: ['a'] },
+        { id: 'c', skill: 't.w2', args: {}, label: 'c', status: 'pending', attempts: 0, safeToRepeat: false, dependsOn: ['b'] },
+      ],
+    };
+    await new TaskStore(storage).save(stopped);
+    const task = await r.newKernel().resume('half', r.io, {});
+    expect(r.asked).toHaveLength(1);
+    expect(r.ran).toEqual(['t.w1', 't.w2']);
+    expect(task.status).toBe('done');
+  });
+
   test('Plan First: declining the card runs nothing', async () => {
     const r = rig((ran) => [write('t.w1')(ran)], { mode: 'planFirst', answers: [false] });
     const task = await r.kernel.run(plan([step('w1', 't.w1')]), r.io);

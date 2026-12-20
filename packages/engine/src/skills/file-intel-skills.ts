@@ -180,6 +180,15 @@ export function createFileIntelSkills(platform: Platform): Skill[] {
     async run(args) {
       const path = trimPath(args.path);
       if (!path) return { ok: false, error: 'Which document?' };
+      if (!/\.(pdf|docx)$/i.test(path)) {
+        const dir = await platform.pathInfo?.(path).then((i) => i.isDirectory).catch(() => false);
+        return {
+          ok: false,
+          error: dir
+            ? `${baseName(path)} is a folder. Use files.list to see what is inside it.`
+            : `${baseName(path)} is not a PDF or Word (.docx) file. Use files.readText to read a plain-text file.`,
+        };
+      }
       if (!platform.documentText) return { ok: false, error: "I can't read documents in this build." };
       try {
         const d = await platform.documentText(path);
@@ -261,11 +270,34 @@ export function createFileIntelSkills(platform: Platform): Skill[] {
           list.push({ line: m.line, text: m.text });
           byFile.set(m.path, list);
         }
-        const total = byFile.size + docHits.length;
+        let total = byFile.size + docHits.length;
+        // The exact phrase found nothing: people say "budget 2026" for a file that says "2026 budget". Try the words
+        // one at a time (text files), most-matching file first, and say plainly that it is a looser match.
+        let loose = false;
+        if (!total) {
+          const words = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !/^(?:the|and|for|with|that|this|file|files|from|into|are|was)$/.test(w)))];
+          if (words.length > 1) {
+            const score = new Map<string, Set<string>>();
+            for (const w of words) {
+              for (const m of await platform.codeSearch(path, w, undefined, 80)) {
+                const list = byFile.get(m.path) ?? [];
+                if (list.length < 3) list.push({ line: m.line, text: m.text });
+                byFile.set(m.path, list);
+                (score.get(m.path) ?? score.set(m.path, new Set()).get(m.path)!).add(w);
+              }
+            }
+            const ranked = [...byFile.keys()].sort((a, b) => (score.get(b)?.size ?? 0) - (score.get(a)?.size ?? 0));
+            const sorted = new Map(ranked.map((k) => [k, byFile.get(k)!] as const));
+            byFile.clear();
+            for (const [k, v] of sorted) byFile.set(k, v);
+            total = byFile.size;
+            loose = total > 0;
+          }
+        }
         if (!total) {
           return { ok: true, message: `🔎 No file in ${baseName(path)} contains “${query}”${docsRead ? ` (I also looked inside ${plural(docsRead, 'document')})` : ''}.`, data: { files: [], documents: [] } };
         }
-        const lines = [`🔎 “${query}” is in ${plural(total, 'file')} under ${baseName(path)}:`];
+        const lines = [loose ? `🔎 Nothing has “${query}” exactly, but ${plural(total, 'file')} under ${baseName(path)} ${total === 1 ? 'has' : 'have'} some of its words (best match first):` : `🔎 “${query}” is in ${plural(total, 'file')} under ${baseName(path)}:`];
         for (const [file, hits] of [...byFile.entries()].slice(0, 15)) {
           lines.push(`• ${file}`, ...hits.slice(0, 2).map((h) => `    line ${h.line}: ${h.text.slice(0, 140)}`));
           if (hits.length > 2) lines.push(`    …and ${hits.length - 2} more line${hits.length - 2 === 1 ? '' : 's'}`);
@@ -339,7 +371,7 @@ export function createFileIntelSkills(platform: Platform): Skill[] {
     icon: '🧵',
     domain: 'files',
     description:
-      'Join two or more text files, in the order given, into ONE NEW file (a heading line before each part, unless told not to). It never overwrites a file, never changes the originals, and shows what it will join before it does.',
+      'Combine the CONTENTS of two or more text files into ONE NEW file (never for renaming — use files.rename; never for moving — use files.move). Joins them (a heading line before each part, unless told not to). It never overwrites a file, never changes the originals, and shows what it will join before it does.',
     needs: ['fs'],
     risk: 'confirm',
     confirmAs: (a) => `merge ${splitPaths(a.paths).length} text files into a new file`,

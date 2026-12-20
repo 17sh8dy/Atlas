@@ -70,6 +70,23 @@ const TRAILING_FILLER =
 const STRANDED_CONJUNCTION = /^\s*(?:and|then|also|but)\s+/i;
 
 /**
+ * Atlas prints its suggested phrases inside “ ”, and people copy them quotes and all. A message
+ * wrapped in one such pair is the sentence inside it. Only the curly pair Atlas prints, and only
+ * when the first quote is the one the last character closes.
+ */
+export function unwrapQuoted(text: string): string {
+  const raw = String(text ?? '').trim();
+  if (raw.length < 3 || !raw.startsWith('“') || !raw.endsWith('”')) return raw;
+  let depth = 0;
+  for (let i = 0; i < raw.length - 1; i += 1) {
+    if (raw[i] === '“') depth += 1;
+    else if (raw[i] === '”') depth -= 1;
+    if (depth === 0) return raw;
+  }
+  return raw.slice(1, -1).trim() || raw;
+}
+
+/**
  * Strip conversational filler from a request.
  *
  * Returns the message unchanged when there was nothing to remove, and never

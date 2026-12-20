@@ -322,7 +322,9 @@ function EntryView({
           <Icons.Shield className="text-primary mt-0.5 h-4 w-4 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-foreground text-sm font-medium">{entry.question}</p>
-            {entry.detail && (
+            {entry.planBrief ? (
+              <PlanBriefBlock brief={entry.planBrief} steps={entry.planSteps ?? ''} />
+            ) : entry.detail && (
               // `whitespace-pre-wrap` alongside `break-all`: a single-step
               // confirmation is one long line that may need breaking mid-word
               // (a path), while a Plan First approval is a newline-joined
@@ -420,6 +422,46 @@ function EntryView({
 }
 
 /** An assistant message, revealed per Personalization → Text & colors when it is new. */
+/**
+ * A Plan First approval laid out (2.10): what the plan is, what Atlas looked at (read-only, nothing changed), what it
+ * is not sure about, then the steps. The unknowns are what the person approves along with the plan, so they stand out.
+ */
+function PlanBriefBlock({ brief, steps }: { brief: NonNullable<Entry['planBrief']>; steps: string }) {
+  return (
+    <div className="mt-2 space-y-2 text-xs">
+      <p className="text-foreground-subtle">
+        {brief.resumed
+          ? 'Picking this plan up where it stopped. Steps that already finished are not run again; the steps below are what is left.'
+          : 'I looked around first, reading only. Nothing has been changed yet.'}
+      </p>
+      {brief.summary && <p className="text-foreground">{brief.summary}</p>}
+      {brief.looked.length > 0 && (
+        <details className="text-foreground-subtle">
+          <summary className="cursor-pointer select-none">
+            Looked at {brief.looked.length === 1 ? '1 thing' : `${brief.looked.length} things`}
+          </summary>
+          <ul className="mt-1 list-disc space-y-0.5 break-all pl-4">
+            {brief.looked.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {brief.unknowns.length > 0 && (
+        <div className="border-warning/40 bg-warning/5 rounded-lg border px-2.5 py-1.5">
+          <p className="text-warning font-medium">Not sure about</p>
+          <ul className="text-foreground mt-0.5 list-disc space-y-0.5 pl-4">
+            {brief.unknowns.map((u, i) => (
+              <li key={i}>{u}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {steps && <p className="text-foreground-subtle whitespace-pre-wrap break-all">{steps}</p>}
+    </div>
+  );
+}
+
 function Reply({ entry, onProgress }: { entry: Entry; onProgress?(): void }) {
   const { style, reducedMotion } = useTextStyle();
   // Decided once, on mount: a reply that finished animating must not animate

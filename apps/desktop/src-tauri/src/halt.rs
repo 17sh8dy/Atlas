@@ -980,7 +980,7 @@ mod tests {
             "search_files", "system_info", "running_processes", "list_apps", "read_text_file",
             "path_info", "list_dir", "known_folder", "capture_window", "capture_screen",
             "list_displays", "capture_display", "list_services", "service_detail", "uia_tree",
-            "uia_focused_element", "web_search", "fetch_page", "speech_voices",
+            "uia_focused_element", "web_search", "fetch_page", "speech_voices", "speech_engines",
             "cursor_position", "list_windows", "active_window", "capabilities", "has_secret",
             "audio_devices", "nova_intelligence_locate", "nova_intelligence_launch_state",
             // 1.0.6: the state getters beside the new setters — they only read.
@@ -1036,6 +1036,9 @@ mod tests {
             // unclearable.
             "halt_now", "halt_status", "halt_reset", "halt_set_working", "set_halt_shortcut",
             "storage_get", "storage_set", "storage_remove",
+            // The Full access switch and its two reads. Turning it off must work while halted, turning it on is
+            // refused by the consent box while halted, and `full_access_run`, which acts, checks the stop.
+            "full_access_status", "full_access_check", "full_access_set",
         ];
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

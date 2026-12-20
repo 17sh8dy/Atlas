@@ -14,6 +14,7 @@ import type { ActivityReporter } from './activity';
 import type { Clarification, ClarifyAnswer, ClarifyNeed } from './clarify';
 import type { ProbeSpec } from './verify';
 import type { ReviewPayload } from './review';
+import type { PlanBrief } from './task';
 
 /** A drawing the connected model wrote as SVG, already checked and rebuilt by Atlas (engine `general/sketch.ts`). */
 export interface SketchPayload {
@@ -194,6 +195,12 @@ export interface ConfirmOptions {
   /** Shown once answered. */
   yesNote?: string;
   noNote?: string;
+  /**
+   * A Plan First approval (2.10): the exploration brief in parts and the steps text, so the card can lay them out.
+   * `detail` still carries the same content as plain text for anything that shows only text.
+   */
+  planBrief?: PlanBrief;
+  planSteps?: string;
 }
 
 /**
@@ -203,6 +210,8 @@ export interface ConfirmOptions {
  *                given, comes back to `run` as `ctx.approvedPreview`.
  *  - `nothing` — there is nothing to do; say so and skip the card entirely. A
  *                question with no consequence teaches people to click through.
+ *                `autoInDoItPlus` is set only by a skill that has VERIFIED the call is read-only; Do It + then
+ *                skips this card (no other mode does).
  *  - `refuse`  — it cannot happen (nothing found, too large to do safely); no
  *                card is drawn in front of it.
  *  - `proceed` — having looked, nothing in *this* call is consequential (a
@@ -213,7 +222,7 @@ export interface ConfirmOptions {
  *                that was looked at, not a new one.
  */
 export type SkillPreview =
-  | { kind: 'ask'; detail: string; question?: string; fingerprint?: string }
+  | { kind: 'ask'; detail: string; question?: string; fingerprint?: string; autoInDoItPlus?: boolean }
   | { kind: 'nothing'; message: string }
   | { kind: 'refuse'; error: string }
   | { kind: 'proceed'; fingerprint?: string };

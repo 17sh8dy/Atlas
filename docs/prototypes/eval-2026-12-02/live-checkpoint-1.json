@@ -1,0 +1,105 @@
+{
+  "model": "qwen3.5:9b",
+  "checkpointMs": 3000,
+  "moveMs": 1500,
+  "firstOutcome": {
+    "ok": false,
+    "mode": "command",
+    "plan": {
+      "source": "ai",
+      "intent": "agent-solve",
+      "steps": [
+        {
+          "skill": "agent.solve",
+          "args": {
+            "goal": "put all the text files that are in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-6OmCUh into a new folder called Texts"
+          }
+        }
+      ],
+      "confidence": 0.6
+    },
+    "outcome": {
+      "ok": false,
+      "ran": 0,
+      "outcomes": [
+        {
+          "skill": "agent.solve",
+          "ok": false,
+          "message": "Nothing was done.\n\nNot done: “put all the text files that are in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-6OmCUh into a new folder called Texts”.\n\nIt stopped because: I couldn't get a usable action from the model four times in a row, so I'm stopping rather than keep asking.",
+          "data": {
+            "ok": false,
+            "message": "Nothing was done.\n\nNot done: “put all the text files that are in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-6OmCUh into a new folder called Texts”.\n\nIt stopped because: I couldn't get a usable action from the model four times in a row, so I'm stopping rather than keep asking.",
+            "steps": [],
+            "iterations": 0,
+            "stoppedBecause": "malformed",
+            "changed": [],
+            "refused": []
+          },
+          "failure": "unknown"
+        }
+      ],
+      "aborted": true
+    }
+  },
+  "runSeconds": 36.85,
+  "resumeSeconds": 0.002,
+  "decisions": {},
+  "movesBeforeResume": 0,
+  "movesOnResume": 0,
+  "afterStop": [
+    "a.txt",
+    "b.txt",
+    "c.txt",
+    "d.txt",
+    "e.txt",
+    "f.txt",
+    "g.txt",
+    "h.txt",
+    "notes.md"
+  ],
+  "after": [
+    "a.txt",
+    "b.txt",
+    "c.txt",
+    "d.txt",
+    "e.txt",
+    "f.txt",
+    "g.txt",
+    "h.txt",
+    "notes.md"
+  ],
+  "events": [
+    "run say: Nothing was done.\n\nNot done: “put all the text files that are in C:\\Users\\Brandon\\AppData\\Local\\Temp\\atlas-eval-6OmCUh into a new folder called Texts”.\n\nIt stopped because: I couldn't get a usable action from the model four times in a row, so I'm stopping rather than keep asking.",
+    "run say: ⚠️ That didn't work."
+  ],
+  "checks": [
+    {
+      "name": "a plan ran through the task kernel",
+      "pass": false
+    },
+    {
+      "name": "at least one checkpoint was said while it ran",
+      "pass": false
+    },
+    {
+      "name": "checkpoints added no card (run 1 had exactly one card: the plan)",
+      "pass": false
+    },
+    {
+      "name": "stop left the task interrupted, with a checkpoint saved",
+      "pass": false
+    },
+    {
+      "name": "resume said the last checkpoint right before its one card",
+      "pass": false
+    },
+    {
+      "name": "resume ran only the moves that were left (none repeated)",
+      "pass": false
+    },
+    {
+      "name": "finished: every .txt is in Texts, notes.md untouched",
+      "pass": false
+    }
+  ]
+}

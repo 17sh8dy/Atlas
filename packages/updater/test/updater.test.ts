@@ -91,6 +91,10 @@ describe('versions', () => {
     expect(compareVersions('2.0.0-rc.1', '2.0.0')).toBe(-1);
     expect(compareVersions('1.0.10', '1.0.9')).toBe(1);
     expect(compareVersions('2.0.0', '1.0.10')).toBe(1);
+    // 2.10 (docs/PLAN-2.10.md, Risks): the next release must read as newer than 2.0.5, not older ("2.1" < "2.0.5" as text).
+    expect(compareVersions('2.10.0', '2.0.5')).toBe(1);
+    expect(compareVersions('2.0.5', '2.10.0')).toBe(-1);
+    expect(compareVersions('2.10.0', '2.9.9')).toBe(1);
     expect(compareVersions('nope', '1.0.0')).toBeNull();
   });
 });

@@ -142,6 +142,12 @@ export function parseAgentBuildRequest(original: string): { goal: string; path: 
   return { goal: original.trim().replace(/[.!]+$/, ''), path };
 }
 
+/** Whether a build request says what the site is for or must hold, beyond "make me a website". */
+export function describesSite(original: string): boolean {
+  const text = liftLeadingPath(original).replace(new RegExp(String.raw`"?${PATH}[^\s",;]*"?`, 'gi'), ' ');
+  return /\b(?:for|about|with|featuring|showing|including|where|that\s+(?:has|shows|lists|sells|tells))\s+(?!(?:me|us|fun|now|practice|testing|today|please)\b)\S/i.test(text);
+}
+
 export function parseBuildRequest(
   original: string,
 ): { template?: string; path?: string; name?: string } | null {
@@ -214,6 +220,21 @@ export function parseBuildRequest(
     return { template: found.id, path, name };
   }
   if (!OTHER_STACK.test(subject) && isGenericRequest(subject)) return { path, name };
+  return null;
+}
+
+/** "run cmd: ipconfig", "cmd> dir", "run as admin: sfc /scannow", "run powershell as admin: Get-Date". */
+export function parseAdminRequest(raw: string): { command: string; shell: 'powershell' | 'cmd' } | null {
+  const forms: ReadonlyArray<readonly [RegExp, 'powershell' | 'cmd']> = [
+    [/^\s*(?:please\s+)?(?:run|execute|do)\s+(?:in\s+|with\s+|using\s+)?(?:windows\s+)?powershell\s+as\s+(?:an?\s+)?admin(?:istrator)?\s*[:>-]\s*([\s\S]+?)\s*$/i, 'powershell'],
+    [/^\s*(?:please\s+)?(?:run|execute|do)\s+(?:in\s+|with\s+|using\s+)?(?:cmd|command\s+prompt)(?:\s+as\s+(?:an?\s+)?admin(?:istrator)?)?\s*[:>-]\s*([\s\S]+?)\s*$/i, 'cmd'],
+    [/^\s*cmd\s*[:>]\s*([\s\S]+?)\s*$/i, 'cmd'],
+    [/^\s*(?:please\s+)?(?:run|execute)\s+as\s+(?:an?\s+)?admin(?:istrator)?\s*[:>]\s*([\s\S]+?)\s*$/i, 'cmd'],
+  ];
+  for (const [form, shell] of forms) {
+    const command = form.exec(raw)?.[1]?.trim();
+    if (command) return { command, shell };
+  }
   return null;
 }
 
@@ -497,6 +518,16 @@ export function createAppGrammar(): GrammarRule[] {
       },
     },
     {
+      // Full access, asked for by name: "run cmd: …", "run as admin: …". Off, it says how to turn it on.
+      name: 'fullAccessRun',
+      order: -11.8,
+      pathSafe: true,
+      test(_lower, raw) {
+        const request = parseAdminRequest(raw);
+        return request ? plan(step('shell.full', { command: request.command, shell: request.shell }), 'full-access-run') : null;
+      },
+    },
+    {
       // The last resort, asked for by name. The script is shown in full and approved every time.
       name: 'powershellRun',
       order: -11.7,
@@ -537,6 +568,10 @@ export function createAppGrammar(): GrammarRule[] {
         // project opens in the browser until then, and the closing message says so.
         const chosen = request.template ? templateById(request.template) : undefined;
         if (chosen?.desktop) steps.push(step('dependency.installAll', {}));
+        // "a website for my bakery with opening hours": the template alone throws the description away.
+        if (request.template === 'website' && describesSite(raw)) {
+          steps.push(step('builder.change', { request: `Fill this starter website in with what was asked for, replacing the placeholder text: ${raw.trim()}`, ifModel: true }));
+        }
         // Look at what was written before opening it: the pieces are there and well-formed.
         steps.push(step('project.check', { built: 'template', ...(request.template ? { template: request.template } : {}), ...(request.path ? { path: request.path } : {}) }));
         // A game engine project is NOT opened for you: the editor is a heavy program (shader

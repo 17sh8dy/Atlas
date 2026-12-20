@@ -85,7 +85,8 @@ export function sourceLine({ hits, pack, now = Date.now(), refreshing = true }: 
     seen.add(h.chunk.sourcePath);
     parts.push(`${labelFor(h.chunk)} · updated ${niceDate(h.chunk.updated)}`);
   }
-  const where = pack.source === 'refreshed' ? `refreshed ${niceDate(pack.builtAt)}` : 'bundled';
+  // P4: the pack's build date is always said, so a reader can tell how old "bundled" is.
+  const where = pack.source === 'refreshed' ? `refreshed ${niceDate(pack.builtAt)}` : `bundled, built ${niceDate(pack.builtAt)}`;
   let line = `Source: ${parts.join(' ; ')} · ${where}`;
   const ageDays = (now - Date.parse(pack.builtAt)) / DAY;
   if (Number.isFinite(ageDays) && ageDays > STALE_AFTER_DAYS && !refreshing) line += ' · this may be out of date';

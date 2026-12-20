@@ -7,6 +7,7 @@
  * assistant you have to click into between commands is one you stop using.
  */
 
+import { useFullAccess } from '../atlas/fullAccess';
 import {
   useCallback,
   useEffect,
@@ -148,6 +149,7 @@ export function Composer({
   halted = false,
   onResume,
 }: Props) {
+  const fullAccess = useFullAccess();
   const [value, setValue] = useState(draft);
   const dropTarget = useRef<HTMLDivElement>(null);
   const drop = useFileDrop(subscribeFileDrag, dropTarget, (paths) => onDropFiles?.(paths));
@@ -468,6 +470,14 @@ export function Composer({
           </span>
           <span>{EXECUTION_MODE_META[executionMode].label}</span>
         </button>
+        {fullAccess && (
+          <span
+            title="Atlas can run any command as administrator. Turn it off in Settings, under General."
+            className="border-border text-foreground rounded-full border px-2.5 py-1 text-xs font-medium"
+          >
+            Full access
+          </span>
+        )}
         <span className="text-foreground-subtle inline-flex items-center gap-1 text-[11px]">
           <Kbd>Shift</Kbd>+<Kbd>Tab</Kbd> to cycle
         </span>

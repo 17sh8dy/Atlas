@@ -217,7 +217,7 @@ pub struct TreeEntry {
 /// output would otherwise drown out a project's own source in every result.
 const SKIP_DIRS: &[&str] = &[
     "node_modules", ".git", "target", "build", "dist", "out", ".venv", "venv",
-    "__pycache__", "bin", "obj", ".turbo", ".next", ".cache",
+    "__pycache__", "bin", "obj", ".turbo", ".next", ".cache", ".atlas-backup",
 ];
 
 fn walk_tree(root: &Path, dir: &Path, depth: u32, max_depth: u32, out: &mut Vec<TreeEntry>, cap: usize) {

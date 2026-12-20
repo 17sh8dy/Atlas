@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { IntelligenceProvider, ModelCapabilities, ModelTool, ModelToolCall, Skill, SkillArgs } from '@atlas/core';
 import { UNKNOWN_CAPABILITIES } from '@atlas/core';
 import { ModelGateway, type GatewayCatalog } from '../src/gateway/plan';
-import { chooseRoute } from '../src/gateway/route';
+import { capRoute, chooseRoute } from '../src/gateway/route';
 import { DISCOVERY_TOOL, MAX_TOOLS, planSchema, selectSkills, skillIdOfTool, toolFor, toolName, toolsFor } from '../src/gateway/tools';
 
 const skill = (id: string, description: string, params: Skill['params'] = {}): Skill => ({
@@ -134,6 +134,25 @@ describe('choosing a route', () => {
     expect(chooseRoute({ ...UNKNOWN_CAPABILITIES, structuredOutput: 'yes' })).toBe('schema');
     expect(chooseRoute({ ...UNKNOWN_CAPABILITIES, toolCalling: 'yes', structuredOutput: 'yes' })).toBe('tools');
     expect(chooseRoute({ ...UNKNOWN_CAPABILITIES, toolCalling: 'no', structuredOutput: 'no' })).toBe('text');
+  });
+
+  test('a ceiling only ever lowers the route', () => {
+    expect(capRoute('tools', 'text')).toBe('text');
+    expect(capRoute('tools', 'schema')).toBe('schema');
+    expect(capRoute('schema', 'tools')).toBe('schema');
+    expect(capRoute('text', 'tools')).toBe('text');
+    expect(capRoute('tools', undefined)).toBe('tools');
+  });
+
+  test('the gateway honours a ceiling: a tool-calling model is asked the plain way when capped at text', async () => {
+    const m = model({ toolCalling: 'yes', structuredOutput: 'yes' }, () => ({
+      text: JSON.stringify({ intent: 'x', confidence: 0.9, steps: [{ skill: 'apps.open', args: { name: 'Calculator' } }] }),
+    }));
+    const g = new ModelGateway(catalog(), { useRules: 'RULES-LINE.', routeCeiling: () => 'text' });
+    const r = await plan(g, m.provider, 'open the calculator');
+    expect(r).toMatchObject({ kind: 'steps', route: 'text' });
+    expect(m.seen[0]!.tools).toBeUndefined();
+    expect(m.seen[0]!.schema).toBeUndefined();
   });
 });
 

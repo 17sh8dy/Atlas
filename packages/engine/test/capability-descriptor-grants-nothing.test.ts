@@ -32,6 +32,8 @@ const ALLOWED: Record<string, string> = {
   // 2.0.2. The agent loops ask for a reply in one fixed JSON shape; a model the server says can be held to a schema
   // is held to it. Same as the gateway: it changes how the reply is asked for, never what a reply may do.
   'agent/loop.ts': 'asks a structured-output model for the reply as a schema (structuredOutput only)',
+  // 2.10. Whether to ask in the native tool-calling form: one function, wording of the request only.
+  'agent/native.ts': 'decides whether to attach tools to the ask (toolCalling only), in one function',
 };
 
 describe('the capability descriptor grants nothing', () => {
@@ -79,5 +81,18 @@ describe('the capability descriptor grants nothing', () => {
     // The descriptor is built in packages/platform; engine code never imports it, and it never
     // imports the engine. Checked from this side: the engine has no platform provider import.
     for (const f of files) expect(f.text, f.rel).not.toMatch(/from ['"]@atlas\/platform['"]/);
+  });
+
+  test('native tool calling reads toolCalling in ONE function, and nothing that gates an action touches the descriptor', () => {
+    const native = files.find((f) => f.rel === 'agent/native.ts')!.text;
+    const reads = native.split(/\r?\n/).filter((l) => /supports\(|\.toolCalling\b|\.capabilities\?\.\(\)/.test(l) && !/^\s*(?:\*|\/\/|\/\*)/.test(l));
+    expect(reads.length).toBe(1);
+    // The batching decision and the call conversion never consult a model's abilities.
+    for (const name of ['isBatchable', 'readCalls', 'actionOf']) {
+      const start = native.indexOf(`function ${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      const body = native.slice(start, native.indexOf('\n}', start));
+      expect(body, name).not.toMatch(/supports\(|toolCalling|\.capabilities\b|ModelCapabilities/);
+    }
   });
 });

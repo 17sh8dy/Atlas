@@ -91,6 +91,7 @@ import {
   createProbeRunner,
   TaskKernel,
   TaskStore,
+  AgentRunStore,
   createTaskSkills,
   ClipboardHistory,
   ReminderScheduler,
@@ -108,6 +109,7 @@ import {
   createRecolorSkills,
   createProjectToolSkills,
   createPowerShellSkills,
+  createFullAccessSkill,
   createTerminalSkills,
   createProjectServerSkill,
   createUniversalAgentSkill,
@@ -143,8 +145,10 @@ import {
   type FileJournal,
   type JournalBatch,
 } from '@atlas/engine';
-import type { CapabilityName, ConfirmOptions, PresencePreferences, ReviewPayload, SketchPayload } from '@atlas/core';
+import { isFullAccessOn, loadFullAccess } from './fullAccess';
+import type { CapabilityName, ConfirmOptions, PlanBrief, PresencePreferences, ReviewPayload, SketchPayload } from '@atlas/core';
 import { DEFAULT_PRESENCE, maySpeakUnprompted } from '@atlas/core';
+import type { InterruptedRun } from '../components/resume-row';
 
 const FILE_JOURNAL_KEY = 'atlas.file-journal';
 
@@ -176,6 +180,9 @@ export interface Entry {
   noLabel?: string;
   yesNote?: string;
   noNote?: string;
+  /** Plan First approval cards: the exploration brief in parts, and the steps (see `ConfirmOptions`). */
+  planBrief?: PlanBrief;
+  planSteps?: string;
   /** `halted` entries: what stopped Atlas. */
   source?: HaltSource;
   /** `steps` entries: what a multi-step run actually did, one row per step. */
@@ -512,6 +519,23 @@ export function useAtlas(
   // Tasks: the books are shared across engine rebuilds (the store), and the kernel currently
   // running work is reachable for Cancel through a ref, like the engine itself.
   const taskStore = useMemo(() => new TaskStore(storage), [storage]);
+  // 2.10 Phase 3: where an interrupted agent task is kept (scrubbed; expires) so "resume my task" can pick it up.
+  const agentRunStore = useMemo(() => new AgentRunStore(storage), [storage]);
+  // The "Resume" row: the latest interrupted agent task, re-read whenever Atlas goes idle (a run that just stopped).
+  const [interruptedRun, setInterruptedRun] = useState<InterruptedRun | null>(null);
+  const refreshInterrupted = useCallback(() => {
+    void agentRunStore
+      .resumable()
+      .then((r) =>
+        setInterruptedRun(
+          r ? { id: r.id, goal: r.goal, steps: r.steps.length, updatedAt: r.updatedAt, ...(r.stoppedBecause ? { stoppedBecause: r.stoppedBecause } : {}) } : null,
+        ),
+      )
+      .catch(() => setInterruptedRun(null));
+  }, [agentRunStore]);
+  useEffect(() => {
+    if (!busy) refreshInterrupted();
+  }, [busy, refreshInterrupted]);
   const taskKernelRef = useRef<TaskKernel | null>(null);
   const taskHandle = useMemo(
     () => ({
@@ -552,8 +576,9 @@ export function useAtlas(
       window.removeEventListener(ROUTING_CHANGED, load);
     };
   }, [storage]);
-  // The Universal Agent switch (Settings → Intelligence). OFF until the person turns it on, including for
-  // everyone upgrading: no saved value reads as off. Read when a request arrives, via the ref.
+  // The Universal Agent switch (Settings → Intelligence). 2.10: ON unless the person switched it off (no saved
+  // value reads as on). Read when a request arrives, via the ref. It starts false only until storage has been read
+  // (a moment at start-up), and stays false if storage cannot be read at all: an unknown state does not start agents.
   const universalAgentRef = useRef(false);
   useEffect(() => {
     let alive = true;
@@ -705,8 +730,13 @@ export function useAtlas(
   // What documentation research has read this session: the developer agent is shown it, fenced, on every step.
   const researchNotes = useMemo(() => new ResearchContext(), []);
 
+  useEffect(() => void loadFullAccess(platform), [platform]);
+
   const engine = useMemo(() => {
-    const skills = new SkillRegistry({ capabilities: () => capabilities });
+    // Full access is a switch the person can flip at any time, so it is read on every use, not at start-up.
+    const skills = new SkillRegistry({
+      capabilities: () => (isFullAccessOn() ? [...capabilities, 'full-access' as const] : capabilities),
+    });
     // Every single-file skill is journaled, so "undo that" and "what did you
     // change" cover all file work, not only the tidy-up.
     // Spoken names ("notes.txt in documents") are resolved outside the journal, so
@@ -788,7 +818,12 @@ export function useAtlas(
     // Replace across a project (backed up, undoable), code statistics, and a TODO finder.
     skills.registerMany(withCurrentProject(createProjectToolSkills(platform, projectContext), projectContext, platform, memory));
     // The last resort: a PowerShell script, shown in full and approved every time.
-    skills.registerMany(createPowerShellSkills(platform));
+    const fullAccess = createFullAccessSkill(platform, {
+      mode: () => executionModeRef.current,
+      readOutsideContent: () => skills.readOutsideContentRecently(),
+    });
+    skills.register(fullAccess);
+    skills.registerMany(createPowerShellSkills(platform, { isOn: isFullAccessOn, skill: fullAccess }));
     // The same fences, but a window the person can see and keep using, read back to confirm it started.
     skills.registerMany(createTerminalSkills(platform));
     skills.register(createProjectServerSkill(platform, () => projectContext.get()));
@@ -916,9 +951,13 @@ export function useAtlas(
         skills,
         intelligence,
         phrasing,
+        runStore: agentRunStore,
+        // Plan First: explore read-only, then ONE plan card; the task kernel runs only the approved plan and saves progress.
+        runPlan: (plan, runCtx) => taskKernel.run(plan, runCtx as unknown as EngineIO),
         getExecutionMode: () => executionModeRef.current,
         isEnabled: () => universalAgentRef.current,
         verify: createProbeRunner(platform),
+        isPreapproved,
         // Developer diagnostics only: set window.__ATLAS_TRACE = true in the console to keep the agent's prompts and replies in memory.
         trace: (e) => {
           const g = globalThis as unknown as { __ATLAS_TRACE?: boolean; __atlasAgentTrace?: unknown[] };
@@ -936,7 +975,8 @@ export function useAtlas(
       getExecutionMode: () => executionModeRef.current,
       isPreapproved,
       probes: createProbeRunner(platform),
-      routing: { cloudPlanning: () => cloudPlanningRef.current, universalAgent: () => universalAgentRef.current },
+      agentRuns: agentRunStore,
+      routing: { cloudPlanning: () => cloudPlanningRef.current, universalAgent: () => universalAgentRef.current, planFirstExplores: () => true },
       // Built-in knowledge about Nova and Atlas (signed pack, verified natively). Desktop only: it needs the native side.
       ...(platform.id === 'tauri' ? { knowledge: createKnowledgeDeps({ capabilityCount: () => skills.available().length }) } : {}),
     });
@@ -961,6 +1001,7 @@ export function useAtlas(
     working,
     isPreapproved,
     taskStore,
+    agentRunStore,
   ]);
 
   // Episodic memory doesn't touch the ask/io path at all — it just listens.
@@ -1443,7 +1484,12 @@ export function useAtlas(
     [engine, io, resume],
   );
 
-  const clear = useCallback(() => setEntries([]), []);
+  // Clear conversation also clears what Atlas is keeping in mind about it (2.10 short-term memory): a follow-up after
+  // clearing must not resolve "it" against something no longer on screen.
+  const clear = useCallback(() => {
+    setEntries([]);
+    engine.clearShortTermMemory();
+  }, [engine]);
 
   /**
    * Put text on the clipboard for the UI.
@@ -1508,6 +1554,10 @@ export function useAtlas(
     answerClarify,
     clear,
     copy,
+    /** What Atlas is keeping in mind about this conversation (2.10 short-term memory), for the "Keeping in mind" panel. */
+    shortTermSnapshot: () => engine.shortTermMemory(),
+    /** Let go of it. Never touches a file or the transcript. */
+    forgetShortTerm: () => engine.clearShortTermMemory(),
     /**
      * The engine's own bus, for a surface that wants to watch rather than
      * ask — the activity panel subscribes to `activity:step` on it. Handed
@@ -1521,6 +1571,16 @@ export function useAtlas(
     watches: watchManager,
     /** The task books and Cancel — for Settings → Tasks. */
     tasks: taskHandle,
+    /** The latest agent task that stopped part-way, for the Resume row (null when there is none). */
+    interruptedRun,
+    /** Picks it up: the engine asks first, with its own card. */
+    resumeInterrupted: () => void ask('resume my task'),
+    /** Forgets the stored record (nothing on the machine is touched). */
+    dismissInterrupted: () => {
+      if (!interruptedRun) return;
+      setInterruptedRun(null);
+      void agentRunStore.remove(interruptedRun.id).finally(refreshInterrupted);
+    },
     /** Saved setups — for Settings → Setups. */
     setups: setupStore,
     greeting: phrasing.greeting(),

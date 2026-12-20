@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 use std::net::ToSocketAddrs;
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde::Serialize;
@@ -239,9 +240,176 @@ pub async fn tool_versions() -> Result<ToolVersions, String> {
     .map_err(|e| format!("The check failed: {e}"))?
 }
 
+// ---- a Microsoft Defender scan ---------------------------------------------------------------
+
+/// One thing Defender reported, and the files it named for it.
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenderThreat {
+    pub name: String,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DefenderScan {
+    /// "quick", or the file or folder that was scanned.
+    pub scope: String,
+    /// A file or folder scan is report-only (`-DisableRemediation`): Defender changes nothing.
+    /// A quick scan leaves anything found to Defender's own settings, as any Defender scan does.
+    pub report_only: bool,
+    /// It ran past the time limit and was stopped; `threats` is then whatever it said so far.
+    pub timed_out: bool,
+    pub threats: Vec<DefenderThreat>,
+    /// Defender's own "Scanning … found …" line, when it printed one.
+    pub summary: Option<String>,
+}
+
+/// The Defender command-line scanner: the platform's `CurrentVersion` (a junction Defender keeps
+/// pointing at the copy in use), else the newest versioned platform copy, else Program Files.
+fn find_mpcmdrun() -> Option<PathBuf> {
+    let parse = |name: &str| -> Vec<u64> {
+        name.split(|c: char| c == '.' || c == '-').map(|p| p.parse::<u64>().unwrap_or(0)).collect()
+    };
+    let root = std::env::var_os("ProgramData").map(|d| PathBuf::from(d).join(r"Microsoft\Windows Defender\Platform"));
+    if let Some(current) = root.as_ref().map(|r| r.join(r"CurrentVersion\MpCmdRun.exe")).filter(|p| p.is_file()) {
+        return Some(current);
+    }
+    let platform = root
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("MpCmdRun.exe").is_file())
+        .max_by_key(|p| parse(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+        .map(|p| p.join("MpCmdRun.exe"));
+    platform.or_else(|| {
+        let p = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into()))
+            .join(r"Windows Defender\MpCmdRun.exe");
+        p.is_file().then_some(p)
+    })
+}
+
+/// Read MpCmdRun's text. Pure, so the format is tested without running a scan.
+fn parse_defender_output(text: &str) -> (Vec<DefenderThreat>, Option<String>) {
+    let mut threats: Vec<DefenderThreat> = Vec::new();
+    let mut summary = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("Scanning ") && (t.contains(" found ") || t.ends_with("no threats.")) {
+            summary = Some(t.to_string());
+            continue;
+        }
+        let Some((key, value)) = t.split_once(':') else { continue };
+        let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
+        if key == "threat" && !value.is_empty() {
+            threats.push(DefenderThreat { name: value.to_string(), files: Vec::new() });
+        } else if key == "file" && !value.is_empty() {
+            if let Some(last) = threats.last_mut() {
+                last.files.push(value.to_string());
+            }
+        }
+    }
+    (threats, summary)
+}
+
+/// Run a Microsoft Defender scan with Windows' own scanner and report what it found.
+///
+/// `path` empty → a quick scan (Defender handles anything it finds by its own settings, as every
+/// Defender scan does). `path` given → a scan of that file or folder, which must be inside the
+/// Allowed Folders, run report-only (`-DisableRemediation`), so nothing is moved or removed.
+/// Atlas itself never deletes or quarantines anything. Fixed program, fixed arguments.
+#[tauri::command]
+pub async fn defender_scan(path: Option<String>) -> Result<DefenderScan, String> {
+    crate::halt::global().check()?;
+    let target = path.map(|p| p.trim().trim_matches('"').to_string()).filter(|p| !p.is_empty());
+    if let Some(t) = &target {
+        let p = PathBuf::from(t);
+        if !p.is_absolute() || !crate::platform::is_permitted(&p) || !p.exists() {
+            return Err("I can only scan a file or folder inside the folders Atlas can touch. For the whole PC, ask for a quick scan.".into());
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let exe = find_mpcmdrun().ok_or(
+            "Microsoft Defender's scanner isn't on this PC (another antivirus may be in charge). Open its own app to scan.",
+        )?;
+        let mut cmd = Command::new(&exe);
+        match &target {
+            None => {
+                cmd.args(["-Scan", "-ScanType", "1"]);
+            }
+            Some(t) => {
+                cmd.args(["-Scan", "-ScanType", "3", "-File"]).arg(t).arg("-DisableRemediation");
+            }
+        }
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let limit = std::time::Duration::from_secs(if target.is_some() { 60 * 60 } else { 45 * 60 });
+        let (out, timed_out) = crate::halt::global()
+            .run_for(cmd, limit)
+            .map_err(|e| crate::halt::describe(&e, || format!("I couldn't start the Defender scan: {e}")))?;
+        if timed_out {
+            // Stopping the program does not always stop the scan inside Defender's service.
+            let mut cancel = Command::new(&exe);
+            cancel.args(["-Scan", "-Cancel"]).creation_flags(CREATE_NO_WINDOW);
+            let _ = crate::halt::global().run_for(cancel, std::time::Duration::from_secs(30));
+        }
+        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let (threats, summary) = parse_defender_output(&text);
+        if !timed_out && threats.is_empty() && summary.is_none() {
+            if let Some(hr) = text.lines().find(|l| l.contains("hr = 0x")) {
+                return Err(format!(
+                    "Defender couldn't run the scan ({}). It may be turned off, or another antivirus may be in charge.",
+                    hr.trim()
+                ));
+            }
+            if !out.status.success() {
+                return Err("Defender's scan ended without a result. Open Windows Security to scan from there.".into());
+            }
+        }
+        Ok(DefenderScan {
+            scope: target.clone().unwrap_or_else(|| "quick".into()),
+            report_only: target.is_some(),
+            timed_out,
+            threats,
+            summary,
+        })
+    })
+    .await
+    .map_err(|e| format!("The scan failed: {e}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn defender_output_with_a_threat_is_read() {
+        let text = "Scan starting...\r\nScan finished.\r\nScanning D:\\x found 1 threats.\r\n\r\n<===========================LIST OF DETECTED THREATS==========================>\r\n----------------------------- Threat information ------------------------------\r\nThreat                  : Virus:DOS/EICAR_Test_File\r\nResources               : 1 total\r\n    file                : D:\\x\\eicar.com\r\n-------------------------------------------------------------------------------\r\n";
+        let (threats, summary) = parse_defender_output(text);
+        assert_eq!(summary.as_deref(), Some("Scanning D:\\x found 1 threats."));
+        assert_eq!(
+            threats,
+            vec![DefenderThreat { name: "Virus:DOS/EICAR_Test_File".into(), files: vec!["D:\\x\\eicar.com".into()] }]
+        );
+    }
+
+    #[test]
+    fn defender_output_with_nothing_found_is_read() {
+        let (threats, summary) = parse_defender_output("Scan starting...\nScan finished.\nScanning found no threats.\n");
+        assert!(threats.is_empty());
+        assert_eq!(summary.as_deref(), Some("Scanning found no threats."));
+        let (none, no_summary) = parse_defender_output("CmdTool: Failed with hr = 0x800106BA. Check C:\\...\\MpCmdRun.log");
+        assert!(none.is_empty() && no_summary.is_none());
+    }
+
+    #[test]
+    fn a_scan_outside_the_allowed_folders_is_refused_before_anything_runs() {
+        let r = tauri::async_runtime::block_on(defender_scan(Some(r"C:\Windows\System32".into())));
+        assert!(r.unwrap_err().contains("inside the folders Atlas can touch"));
+        let r = tauri::async_runtime::block_on(defender_scan(Some("relative\\path".into())));
+        assert!(r.is_err());
+    }
 
     #[test]
     fn firmware_names_this_pc() {

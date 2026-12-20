@@ -90,6 +90,16 @@ export const FILLER_SUFFIXES: readonly RegExp[] = [
 ];
 
 /** Multi-word and slangy ways to say a simple verb, rewritten to the verb the grammar knows. */
+/**
+ * Phrases that mean a capability although none of their words is that capability's own: "call it notes.txt" is a
+ * rename, but "call" alone is not (call a function, a video call), so it cannot be a plain synonym. Retrieval only:
+ * a match adds the word to what the index considers, like a synonym. It never decides what to do.
+ */
+export const PHRASE_HINTS: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:call|name|rename|retitle)\s+(?:it|that|this|them|those|these|the\s+(?:file|folder|document)s?)\s+["“']?[\w.-]/i, 'rename'],
+  [/\bchange\s+(?:its|the|their|that's)\s+names?\b|\bchange\s+the\s+name\s+of\b/i, 'rename'],
+];
+
 export const PHRASAL_VERBS: readonly (readonly [RegExp, string])[] = [
   [/^(?:fire\s+up|boot\s+up|spin\s+up|bring\s+up|pull\s+up|kick\s+off|crank\s+up)\s+/i, 'open '],
   [/^(?:get)\s+(.+?)\s+(?:running|started|going|up(?:\s+and\s+running)?|open)$/i, 'open $1'],

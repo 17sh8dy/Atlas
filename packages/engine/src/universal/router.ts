@@ -67,6 +67,24 @@ export function shouldRouteToAgent(text: string, index: CapabilityIndex): RouteD
   return { route: true, reason: `${chained ? 'chained' : 'single'} task, ${families.size} capability ${families.size === 1 ? 'family' : 'families'}, best ${best.toFixed(1)}` };
 }
 
+/** A path on this machine: `D:\…`, `C:/…`, a UNC share, `~\…`, `.\…`. */
+const LOCAL_PATH = /(?:^|[\s"'(“])(?:[a-z]:[\\/]|\\\\[^\s\\]+\\|~[\\/]|\.{1,2}[\\/])/i;
+/** "my downloads", "my project", "on my PC": the person's own things, which only Atlas's tools can see. */
+const MY_THING =
+  /\b(?:my\s+(?:\w+\s+)?(?:files?|folders?|project|repo|repository|codebase|code|downloads|desktop|documents|pictures|photos|videos|music|drives?|disk|readme|logs?|scripts?)|on\s+(?:my|this)\s+(?:pc|computer|machine|laptop))\b/i;
+
+/**
+ * Is this about something on this PC that only Atlas's tools can look at? 2.10: such a request — "look at the
+ * project in D:\x and tell me what it does", "what does D:\notes.txt say" — used to fall through to conversation,
+ * where a model honestly replied that it cannot read files. It is work for the agent, question-shaped or not: the
+ * agent reads with Atlas's own tools and answers from what it read. Deterministic and deliberately narrow (an
+ * explicit path, or the person's own files and projects), so ordinary questions are never sent to the agent.
+ */
+export function aboutThisMachine(text: string): boolean {
+  const t = String(text ?? '');
+  return t.length <= 600 && (LOCAL_PATH.test(t) || MY_THING.test(t));
+}
+
 /** Verbs that, right after "and", begin a second action ("find X and open its folder"). */
 const SECOND_ACTION = /\s+and\s+(?=(?:open|show|list|copy|move|delete|remove|zip|unzip|run|check|tell|close|rename|install|start|create|clean|count|compare|find|take|send|save|print|reveal|sort|restart|stop|build|test|push|pull|commit)\b)/gi;
 
@@ -88,6 +106,25 @@ export function chainClauses(text: string): string[] {
     .map((p) => p.trim().replace(/^,\s*/, ''))
     .filter((p) => p.split(/\s+/).length >= 2);
   return parts.length ? parts : [t];
+}
+
+const DRIVE_PATH = /[A-Za-z]:[\\/][^\s"'“”‘’<>|?*]+/g;
+
+/**
+ * The clauses of a chained request that a plan did not get to. By position, as always (a plan with one step
+ * has done the first clause), EXCEPT that a clause which names a path is accounted for when a step's own
+ * arguments already carry that path: "create an SVG of a star and save it as D:\x\star.svg" is ONE step that
+ * writes the file, and reporting "I haven't done: save it as D:\x\star.svg" after it saved is a false warning.
+ * A clause with no path in it is never excused this way.
+ */
+export function unservedClauses(text: string, steps: ReadonlyArray<{ args?: unknown }>): string[] {
+  const left = chainClauses(text).slice(steps.length);
+  if (!left.length) return left;
+  const carried = steps.map((s) => JSON.stringify(s.args ?? {}).replace(/\\\\/g, '\\').toLowerCase()).join('\n');
+  return left.filter((clause) => {
+    const paths = (clause.match(DRIVE_PATH) ?? []).map((p) => p.replace(/[.,;:!]+$/, '').replace(/\//g, '\\').toLowerCase());
+    return !(paths.length > 0 && paths.every((p) => carried.includes(p) || carried.includes(p.replace(/\\/g, '/'))));
+  });
 }
 
 /** Single-target file skills: a request for "all" or "every" of something is not what they do. */

@@ -198,6 +198,17 @@ function resolveSeveral(apps: AppEntry[], name: string): AppEntry[] | null {
   return resolved.length ? resolved : null;
 }
 
+/**
+ * A copy or move whose destination is the folder the item is already in. The platform's own error
+ * ("src and dest cannot be the same") says nothing a model can act on, so say what is wrong and the way out.
+ */
+function alreadyIn(path: string, destDir: string): string | null {
+  const norm = (p: string) => p.replace(/^[/\\]{2}[?][/\\]/, '').replace(/[/\\]+/g, '/').replace(/[/]+$/, '').toLowerCase();
+  const parent = norm(path).replace(/[/][^/]*$/, '');
+  if (!parent || parent !== norm(destDir)) return null;
+  return `${basename(path)} is already in ${destDir}, so the destination must be a different folder. Create the destination first with a full path INSIDE it (for example ${destDir.replace(/[/\\]+$/, '')}\\backup, with files.createFolder), then use that path as destDir.`;
+}
+
 export function createCoreSkills(
   platform: Platform,
   memory: Memory,
@@ -631,13 +642,22 @@ export function createCoreSkills(
       content: { type: 'string', required: false, description: 'initial contents' },
     },
     async run(args) {
-      const path = String(args.path);
+      // A date in a name ("PC Specs 12/3/26") reads as folders. "/" cannot be in a Windows name, and when the folder
+      // before the last backslash exists, a "/" after it is part of the name: it becomes "-" and the user is told.
+      let path = String(args.path);
+      const cut = path.lastIndexOf('\\');
+      const tail = cut >= 0 ? path.slice(cut + 1) : '';
+      let renamedNote = '';
+      if (tail.includes('/') && (await platform.pathInfo?.(path.slice(0, cut))?.then((i) => i.isDirectory, () => false))) {
+        path = `${path.slice(0, cut + 1)}${tail.replace(/\s*\/\s*/g, '-')}`;
+        renamedNote = ' A file name can’t contain “/”, so I used “-”.';
+      }
       const ok = await platform.createFile!(
         path,
         args.content !== undefined ? String(args.content) : undefined,
       );
       return ok
-        ? { ok: true, message: `Created ${basename(path)}.` }
+        ? { ok: true, message: `Created ${basename(path)}.${renamedNote}` }
         : { ok: false, error: `I couldn't create ${path}.` };
     },
   });
@@ -655,6 +675,15 @@ export function createCoreSkills(
     },
     async run(args) {
       const path = String(args.path);
+      // "Created X" for a folder that was already there led a model to treat the parent as its new
+      // subfolder. Say what actually happened, and what to do if a NEW folder inside it was meant.
+      const existing = await platform.pathInfo?.(path).catch(() => null);
+      if (existing?.isDirectory) {
+        return {
+          ok: true,
+          message: `${basename(path)} already exists, so nothing was created. If you meant a NEW folder inside it, give the full path ending in the new folder's name, inside this one (for example ${path.replace(/[/\\]+$/, '')}\\backup).`,
+        };
+      }
       const ok = await platform.createFolder!(path);
       return ok
         ? { ok: true, message: `Created ${basename(path)}.` }
@@ -667,7 +696,7 @@ export function createCoreSkills(
     label: 'Rename',
     icon: '✏️',
     domain: 'files',
-    description: 'Rename a file or folder in place.',
+    description: 'Rename ONE file or folder in place (same location, new name). To combine files use files.mergeText; to put a file somewhere else use files.move.',
     needs: ['fs'],
     risk: 'confirm',
     params: {
@@ -698,6 +727,8 @@ export function createCoreSkills(
     },
     async run(args) {
       const path = String(args.path);
+      const here = alreadyIn(path, String(args.destDir));
+      if (here) return { ok: false, error: here };
       const ok = await platform.movePath!(path, String(args.destDir));
       return ok
         ? { ok: true, message: `Moved ${basename(path)}.` }
@@ -710,7 +741,7 @@ export function createCoreSkills(
     label: 'Copy',
     icon: '📋',
     domain: 'files',
-    description: 'Copy a file into another folder.',
+    description: 'Copy a file or a whole folder into another folder (it must exist).',
     needs: ['fs'],
     risk: 'confirm',
     params: {
@@ -719,6 +750,8 @@ export function createCoreSkills(
     },
     async run(args) {
       const path = String(args.path);
+      const here = alreadyIn(path, String(args.destDir));
+      if (here) return { ok: false, error: here };
       const ok = await platform.copyPath!(path, String(args.destDir));
       return ok
         ? { ok: true, message: `Copied ${basename(path)}.` }
@@ -751,12 +784,22 @@ export function createCoreSkills(
     label: 'Read a file',
     icon: '📖',
     domain: 'files',
-    description: 'Read the contents of a small plain-text file.',
+    description:
+      'Read the contents of ONE small plain-text or code file (.txt, .md, .json, .ts, …). Not for folders (use files.list) and not for PDF or Word documents (use files.readDocument).',
     needs: ['fs'],
     risk: 'safe',
-    params: { path: { type: 'string', required: true, description: 'full path of the text file' } },
+    params: { path: { type: 'string', required: true, description: 'full path of one text file (not a folder)' } },
     async run(args) {
       const path = String(args.path);
+      // A folder given to a file reader fails with a platform message the model cannot recover from.
+      // Say what it handed over and which tool does what it wanted.
+      const kind = await platform.pathInfo?.(path).catch(() => null);
+      if (kind?.isDirectory) {
+        return { ok: false, error: `${path} is a folder, not a file. Use files.list to see what is inside it, then read one file from it.` };
+      }
+      if (/\.(pdf|docx)$/i.test(path)) {
+        return { ok: false, error: `${basename(path)} is a PDF or Word document, not plain text. Use files.readDocument for it.` };
+      }
       try {
         const text = await platform.readTextFile!(path);
         return { ok: true, message: `📖 ${basename(path)}:\n\n${text}`, data: text };

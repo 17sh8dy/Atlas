@@ -176,9 +176,20 @@ fn chat_body(model: &str, prompt: &str, think: Option<bool>, num_ctx: u32) -> se
         "options": { "num_ctx": num_ctx },
     });
     if let Some(t) = think {
-        body["think"] = serde_json::Value::Bool(t);
+        body["think"] = think_value(model, t);
     }
     body
+}
+
+/// gpt-oss cannot switch its reasoning off: it ignores `think: false` and reasons in full (measured 2026-11-17:
+/// ~1,000 tokens, twice the time). It takes a level instead, and "low" is the nearest thing to off.
+fn think_value(model: &str, think: bool) -> serde_json::Value {
+    let family = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
+    if !think && family.starts_with("gpt-oss") {
+        serde_json::Value::String("low".into())
+    } else {
+        serde_json::Value::Bool(think)
+    }
 }
 
 /// What one line of Ollama's stream means.
@@ -987,6 +998,15 @@ mod tests {
         assert!(!is_think_unsupported(404, r#"{"error":"model not found"}"#));
         assert!(!is_think_unsupported(400, r#"{"error":"bad json"}"#));
         assert!(!is_think_unsupported(500, "thinking"));
+    }
+
+    #[test]
+    fn gpt_oss_gets_the_lowest_level_instead_of_false() {
+        assert_eq!(chat_body("gpt-oss:20b", "x", Some(false), NUM_CTX)["think"], "low");
+        assert_eq!(chat_body("library/GPT-OSS:120b", "x", Some(false), NUM_CTX)["think"], "low");
+        assert_eq!(chat_body("gpt-oss:20b", "x", Some(true), NUM_CTX)["think"], true);
+        assert!(chat_body("gpt-oss:20b", "x", None, NUM_CTX).get("think").is_none());
+        assert_eq!(chat_body("qwen3.5:9b", "x", Some(false), NUM_CTX)["think"], false);
     }
 
     #[test]

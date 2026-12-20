@@ -57,6 +57,12 @@ import type { SkillRegistry } from '../skills/registry';
 import { fingerprintSteps } from '../watch/conditions';
 import { checkGraph, dependentsOf, nextReady, orderedSteps } from './graph';
 import type { TaskStore } from './store';
+import { CheckpointClock, checkpointLine, checkpointMessage, makeCheckpoint, withCheckpoint } from './checkpoint';
+
+/** The first line of a Plan First briefing (skills/universal-skill.ts): true when the plan is first shown. */
+export const PLAN_FIRST_LOOKED = 'Plan First: I looked around first (reading only) and nothing has been changed yet.';
+/** What replaces it on the card of a resumed plan that already finished some steps. */
+export const PLAN_FIRST_RESUMED = 'Plan First: picking this plan up where it stopped. Steps that already finished are not run again; the steps below are what is left.';
 
 export interface TaskHost {
   /** `Engine.run`: the validated executor. The only way a step does anything. */
@@ -79,6 +85,8 @@ export interface TaskKernelOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   newId?: () => string;
+  /** Two-hour continuation checkpoints (task/checkpoint.ts). Default two hours; 0 turns them off (tests only). */
+  checkpointEveryMs?: number;
 }
 
 /** The plan was refused before anything ran. Nothing was started and nothing was written. */
@@ -104,6 +112,7 @@ export class TaskKernel {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly newId: () => string;
+  private readonly checkpointEveryMs: number | undefined;
   private readonly listeners = new Set<Listener>();
   private readonly cancelRequested = new Set<string>();
   private active: string | null = null;
@@ -116,6 +125,7 @@ export class TaskKernel {
     this.skills = options.skills;
     this.now = options.now ?? (() => Date.now());
     this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.checkpointEveryMs = options.checkpointEveryMs;
     this.newId = options.newId ?? (() => `t-${this.now().toString(36)}-${(++this.counter).toString(36)}`);
   }
 
@@ -186,6 +196,8 @@ export class TaskKernel {
       createdAt: at,
       updatedAt: at,
       steps,
+      ...(plan.briefing ? { briefing: plan.briefing } : {}),
+      ...(plan.brief ? { brief: plan.brief } : {}),
     };
     await this.save(task);
 
@@ -241,6 +253,11 @@ export class TaskKernel {
       return task;
     }
 
+    // The last two-hour checkpoint, said BEFORE any card, so the person sees what continuing starts from (in Plan First it
+    // sits right above the plan card; a structured card shows only its brief and steps). The steps' own states, which
+    // the card lists, are newer than it. It approves nothing.
+    const cp = task.checkpoints?.[task.checkpoints.length - 1];
+    if (cp) io.say(`Picking up “${task.goal.slice(0, 100)}” where it stopped. At the last checkpoint, ${checkpointLine(cp).replace(/^Last checkpoint: /, '')}. Steps that already finished are not run again.`);
     const approval = await this.approve(task, io);
     if (!approval.approved) {
       this.endUnreached(task, 'you said no');
@@ -265,9 +282,15 @@ export class TaskKernel {
     this.cancelRequested.delete(task.id);
     task.status = 'running';
     await this.save(task);
+    // Two-hour checkpoints: between steps, a summary and a save. The plan carries on; nothing new is approved.
+    const clock = new CheckpointClock(this.now, this.checkpointEveryMs);
 
     try {
       for (;;) {
+        if (clock.due()) {
+          await this.checkpoint(task, io, clock.elapsed());
+          clock.mark();
+        }
         if (this.cancelRequested.has(task.id)) {
           this.endUnreached(task, 'you cancelled it');
           task.status = 'cancelled';
@@ -314,6 +337,31 @@ export class TaskKernel {
       this.active = null;
       this.cancelRequested.delete(task.id);
     }
+  }
+
+  /**
+   * A two-hour checkpoint for a running plan: what is done, what is left (the plan's own pending steps, in order), what
+   * failed or is blocked, and the next step. Said to the person and saved on the task. It approves nothing: the plan's
+   * steps were approved on its card, and no step outside it can run.
+   */
+  private async checkpoint(task: Task, io: EngineIO, elapsedMs: number): Promise<void> {
+    const ordered = orderedSteps(task.steps);
+    const pending = ordered.filter((s) => s.status === 'pending' || s.status === 'running');
+    const cp = makeCheckpoint({
+      at: this.now(),
+      elapsedMs,
+      done: ordered.filter((s) => s.status === 'done').map((s) => s.label),
+      current: pending[0] ? `about to run “${pending[0].label}”` : undefined,
+      unfinished: pending.map((s) => s.label),
+      discoveries: ordered.filter((s) => s.status === 'done' && s.message).slice(-3).map((s) => `${s.label}: ${s.message}`),
+      blockers: ordered
+        .filter((s) => s.status === 'failed' || s.status === 'blocked' || s.status === 'uncertain')
+        .map((s) => `${s.label}: ${s.status}${s.reason ? ` (${s.reason})` : s.error ? ` (${s.error})` : ''}`),
+      next: pending[0]?.label,
+    });
+    io.say(checkpointMessage(task.goal, cp));
+    task.checkpoints = withCheckpoint(task.checkpoints, cp);
+    await this.save(task);
   }
 
   private async runStep(task: Task, step: TaskStep, io: EngineIO, approved: Set<string>): Promise<StepResult> {
@@ -437,14 +485,24 @@ export class TaskKernel {
 
   private async approve(task: Task, io: EngineIO): Promise<{ approved: boolean; keys: Set<string> }> {
     if (this.host.mode() !== 'planFirst') return { approved: true, keys: new Set() };
-    const pending = orderedSteps(task.steps.filter((s) => s.status === 'pending'));
+    // Order the WHOLE plan, then keep what is pending: ordering only the pending steps dropped every step whose
+    // prerequisite had already finished, so a resumed plan showed no card and each step asked on its own (2026-11-21).
+    const pending = orderedSteps(task.steps).filter((s) => s.status === 'pending');
     const view = pending.map((s) => ({
       label: s.label,
       consequential: riskOf(this.skills.get(s.skill), s.args) === 'confirm',
     }));
     if (!view.some((v) => v.consequential)) return { approved: true, keys: new Set() };
     const card = this.host.planApproval(view);
-    const yes = await io.confirm(card.question, card.detail);
+    // A resumed plan with finished steps HAS changed things, so its card must not repeat "nothing has been changed yet"
+    // (seen in the live checkpoint run, 2026-12-02).
+    const started = task.steps.some((s) => s.status === 'done');
+    const briefing = task.briefing && started ? task.briefing.replace(PLAN_FIRST_LOOKED, PLAN_FIRST_RESUMED) : task.briefing;
+    const yes = await io.confirm(
+      card.question,
+      briefing ? `${briefing}\n\n${card.detail}` : card.detail,
+      task.brief ? { planBrief: started ? { ...task.brief, resumed: true } : task.brief, planSteps: card.detail } : undefined,
+    );
     if (!yes) return { approved: false, keys: new Set() };
     return { approved: true, keys: new Set(pending.map((s) => fingerprintSteps([{ skill: s.skill, args: s.args }]))) };
   }

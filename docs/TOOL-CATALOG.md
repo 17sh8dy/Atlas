@@ -204,6 +204,7 @@ are **not built** and, if added, would be `confirm` per action at minimum.
 |---|---|---|
 | Defender status · Firewall status · Open Windows Security · Open firewall | 🔨 / ✅ | `security.status`; `system.settingsPage privacy` |
 | Check administrator status | 🔨 | `security.status` |
+| Defender virus scan (quick, or one file/folder) | 🔨 | `security.defenderScan` — always asks, even in Do It + |
 | Hash / SHA-256 file | 🔨 | `files.hash` |
 | Verify file signature · Check certificate | ❌ | Authenticode via WinVerifyTrust — not yet |
 | List firewall rules · Account permissions · Inspect file / folder permissions | ❌ | |
@@ -383,6 +384,7 @@ touches the machine — a closed native operation covered by the emergency-stop 
 | `system.processInfo` | where a running program lives, memory, uptime — **never its command line** |
 | `system.firmware` | BIOS, motherboard, computer and user name |
 | `security.status` | firewall, Defender real-time protection, whether Atlas is elevated — read only |
+| `security.defenderScan` | Windows' own `MpCmdRun`: a quick scan (Defender handles finds by its own settings) or a report-only scan of a file/folder inside Allowed Folders; Atlas never deletes or quarantines; 45/60 min limit |
 | `files.duplicate` | a copy of a file or whole folder beside it ("X - Copy"); undo = Recycle Bin |
 | `files.createShortcut` | .lnk to a file/folder or .url to a web address; undo = Recycle Bin |
 | `cleanup.review` · `cleanup.clean` | temp files, crash dumps, old installers: review counts, clean re-counts + asks; installers → Recycle Bin |

@@ -52,7 +52,7 @@ export function createCatalogMakeSkills(platform: Platform, memory?: Memory): Sk
     label: 'Duplicate a file or folder',
     icon: '👯',
     domain: 'files',
-    description: 'Make a copy of a file or a whole folder right beside it, named “… - Copy”. Never overwrites.',
+    description: 'Make a copy of a file or a whole folder right beside it, named “… - Copy”. Never overwrites. It cannot put the copy anywhere else: for a backup in a named or other folder, make that folder, then use files.copy.',
     needs: ['fs'],
     risk: 'safe',
     examples: ['duplicate the folder D:\\Dev\\Notes', 'make a copy of report.docx in documents'],

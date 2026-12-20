@@ -36,6 +36,7 @@ import type {
   ProcessDetails,
   FirmwareInfo,
   SecurityStatus,
+  DefenderScan,
   UiaCapabilities,
   UiaTyped,
   LiveMetrics,
@@ -266,6 +267,7 @@ export function createTauriPlatform(): Platform {
     processDetails: (pid) => invoke<ProcessDetails>('process_details', { pid }),
     firmwareInfo: () => invoke<FirmwareInfo>('firmware_info'),
     securityStatus: () => invoke<SecurityStatus>('security_status'),
+    defenderScan: (path?: string) => invoke<DefenderScan>('defender_scan', { path: path ?? null }),
     liveMetrics: () => invoke<LiveMetrics>('live_metrics'),
     gpuLive: () => invoke<GpuLive>('gpu_live'),
     networkUsage: () => invoke<AdapterUsage[]>('network_usage'),
@@ -403,6 +405,12 @@ export function createTauriPlatform(): Platform {
       invoke<ToolResult>('run_devtool', { cwd, tool, arg: arg ?? null }),
     runPowerShell: (script, cwd) =>
       invoke<ToolResult>('run_powershell', { script, cwd: cwd ?? null }),
+    fullAccess: {
+      status: () => invoke<boolean>('full_access_status'),
+      set: (enabled) => invoke<boolean>('full_access_set', { enabled }),
+      check: (shell, script) => invoke<string | null>('full_access_check', { shell, script }),
+      run: (shell, script, cwd) => invoke<ToolResult>('full_access_run', { shell, script, cwd: cwd ?? null }),
+    },
     openTerminal: (script, opts) =>
       invoke<TerminalInfo>('terminal_open', { script, cwd: opts?.cwd ?? null, watch: opts?.watch ?? null, title: opts?.title ?? null }),
     readTerminal: (id, tailChars) => invoke<TerminalRead>('terminal_read', { id, tailChars: tailChars ?? null }),
