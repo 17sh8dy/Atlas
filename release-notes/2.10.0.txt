@@ -1,0 +1,7 @@
+# What the update prompt says. One plain-language line per change; the first four are shown.
+New: Atlas now works as an agent on a small local model. It reads, plans and carries out multi-step tasks on your PC, thinks harder on the steps that need it, and tells you when a step it was asked for doesn't exist.
+New: Plan First. For bigger jobs Atlas looks around read-only, shows you one plan to approve, then runs it as a task that survives a restart and can be resumed with a summary of where it got to.
+New: Full access (Settings, off by default). Lets Atlas run elevated commands, and still asks before anything risky or anything that came from text it read elsewhere. Atlas also shows its own cursor while it works in a window in the background, so you can keep using your mouse.
+New: Atlas can type into a named window, rename the file it just made, organize a folder from a plain sentence, run a Windows Defender scan, and use the voices installed with Windows.
+Better: Atlas remembers more within a conversation, keeps its place across long tasks, finds files without touching its own backups, and answers weather and news questions instead of opening a browser tab.
+Better: fewer wrong guesses. It asks when an instruction is ambiguous, names the right tool when you give the wrong kind of path, and no longer copies a folder into itself when making a backup.
