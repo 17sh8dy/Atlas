@@ -113,7 +113,7 @@ const ASKS: &[(&str, &[&str], &[&str])] = &[
     (
         "It ends programs or services, or shuts the PC down.",
         &["stop-process", "spps", "kill", "taskkill", "stop-computer", "restart-computer", "shutdown", "logoff", "stop-service", "restart-service"],
-        &[],
+        &["docker stop", "docker kill", "docker rm", "docker system prune"],
     ),
     (
         "It touches accounts or passwords.",
@@ -129,6 +129,21 @@ const ASKS: &[(&str, &[&str], &[&str])] = &[
         "It downloads from, or sends to, the internet, or publishes work.",
         &["invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl", "curl.exe", "wget", "start-bitstransfer", "bitsadmin", "certutil", "scp", "sftp", "ftp"],
         &["downloadstring", "downloadfile", "system.net.http", "net.sockets", "webclient", "httpclient", "tcpclient", "git push", "git reset --hard", "git clean"],
+    ),
+    (
+        "It publishes or deploys something from this computer.",
+        &["vercel"],
+        &["npm publish", "pnpm publish", "yarn publish", "cargo publish", "docker push", "wrangler deploy", "gh release", "gh pr merge", "gh repo delete", "dotnet nuget push", "twine upload", "terraform apply", "terraform destroy", "kubectl apply", "kubectl delete"],
+    ),
+    (
+        "It installs software for the whole account.",
+        &[],
+        &["pip install", "pip3 install", "pip uninstall", "npm install -g", "npm i -g", "npm install --global", "pnpm add -g", "cargo install", "dotnet tool install"],
+    ),
+    (
+        "It runs code written into the command itself.",
+        &[],
+        &["python -c", "py -c", "node -e", "node --eval", "node -p", "deno eval", "bun -e", "ruby -e", "perl -e"],
     ),
     (
         "It sends keystrokes or mouse input.",
@@ -190,7 +205,7 @@ pub fn needs_asking(shell: Shell, script: &str) -> Option<&'static str> {
     None
 }
 
-fn check_script(script: &str, why: Option<&str>) -> Result<(), String> {
+pub(crate) fn check_script(script: &str, why: Option<&str>) -> Result<(), String> {
     if script.trim().is_empty() {
         return Err("There is nothing to run.".into());
     }
@@ -266,13 +281,14 @@ fn command_for(job: &Job) -> Command {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = match job.shell {
         Shell::Powershell => {
+            // The last lines pass a failing program's own exit code on; PowerShell alone would say 1.
             let full = format!(
-                "$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {}",
+                "$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {}\nif (-not $?) {{ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}; exit 1 }}",
                 job.script
             );
             let utf16: Vec<u8> = full.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
             let mut c = Command::new(system32().join("WindowsPowerShell\\v1.0\\powershell.exe"));
-            c.args(["-NoProfile", "-NonInteractive", "-NoLogo", "-EncodedCommand"])
+            c.args(["-NoProfile", "-NonInteractive", "-NoLogo", "-OutputFormat", "Text", "-EncodedCommand"])
                 .arg(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, utf16));
             c
         }
@@ -323,7 +339,7 @@ fn execute(job: &Job, pipe: &File) -> Done {
     match outcome {
         Ok((out, timed_out)) => {
             let (mut stdout, t1) = clip(&out.stdout);
-            let (stderr, t2) = clip(&out.stderr);
+            let (stderr, t2) = clip(crate::powershell::plain_errors(&out.stderr).as_bytes());
             if timed_out {
                 stdout.push_str(&format!("\n[Stopped after {} seconds.]", limit.as_secs()));
             }
@@ -390,6 +406,11 @@ pub fn maybe_run_helper() -> bool {
         serve(pipe);
     }
     true
+}
+
+/// The same process the helper would start, for running it here, unelevated (`powershell::run_command`).
+pub(crate) fn user_command(shell: Shell, script: &str, cwd: Option<String>) -> Command {
+    command_for(&Job { shell, script: script.to_string(), cwd, limit_secs: 0 })
 }
 
 // ---- in Atlas -----------------------------------------------------------------------------

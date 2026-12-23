@@ -54,7 +54,7 @@ describe('descriptors', () => {
     const ps = index.describe('powershell.run')!;
     expect(ps.permissions.risk).toBe('confirm');
     expect(ps.execution).toMatchObject({ previews: true, guarded: true });
-    expect(ps.timeout).toEqual({ ms: 60_000, enforced: true });
+    expect(ps.timeout).toEqual({ ms: 600_000, enforced: true });
     expect(ps.permissions.touchesFiles).toBe(true);
   });
 

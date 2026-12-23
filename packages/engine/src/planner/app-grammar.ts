@@ -14,6 +14,8 @@
  */
 
 import type { GrammarRule } from './grammar';
+import { parseBareCommand, parseRunRequest, type CommandRequest } from './command-line';
+import { parseCommandPhrase } from './command-phrases';
 import { plan, step } from './grammar';
 import { chooseTemplate, templateById } from '../templates';
 import { COLOR_HUES } from '../skills/recolor-plan';
@@ -239,6 +241,8 @@ export function parseAdminRequest(raw: string): { command: string; shell: 'power
 }
 
 /** "run powershell: Get-Date", "in powershell, run Get-Date", "ps> Get-Date", "run Get-Date in powershell". */
+const commandArgs = (r: CommandRequest): Record<string, string> => ({ script: r.script, shell: r.shell, ...(r.cwd ? { cwd: r.cwd } : {}), ...(r.project ? { project: r.project } : {}) });
+
 export function parsePowerShellRequest(raw: string): string | null {
   const fenced = (s: string) =>
     s
@@ -524,7 +528,12 @@ export function createAppGrammar(): GrammarRule[] {
       pathSafe: true,
       test(_lower, raw) {
         const request = parseAdminRequest(raw);
-        return request ? plan(step('shell.full', { command: request.command, shell: request.shell }), 'full-access-run') : null;
+        if (!request) return null;
+        // "cmd: …" without "admin" is an ordinary command; only asking for administrator needs the elevated tool.
+        if (request.shell === 'cmd' && !/\b(?:as\s+(?:an?\s+)?)?admin(?:istrator)?\b/i.test(raw.slice(0, raw.length - request.command.length))) {
+          return plan(step('powershell.run', { script: request.command, shell: 'cmd' }), 'command-run');
+        }
+        return plan(step('shell.full', { command: request.command, shell: request.shell }), 'full-access-run');
       },
     },
     {
@@ -535,6 +544,40 @@ export function createAppGrammar(): GrammarRule[] {
       test(_lower, raw) {
         const script = parsePowerShellRequest(raw);
         return script ? plan(step('powershell.run', { script }), 'powershell-run') : null;
+      },
+    },
+    {
+      // Plain English for a command ("what's using port 3000"). Whole-request patterns only, so it may go first.
+      name: 'commandPhrase',
+      order: -11.9,
+      pathSafe: true,
+      questionSafe: ['command-phrase'],
+      test(_lower, raw) {
+        const found = parseCommandPhrase(raw);
+        if (!found) return null;
+        const args: Record<string, string> = { script: found.script, shell: found.shell };
+        if (found.project) args.project = found.project;
+        return plan(step('powershell.run', args), 'command-phrase');
+      },
+    },
+    {
+      // "run npm install", "run D:\\x\\build.bat", "run command whoami": ahead of opening an app by that name.
+      name: 'commandRun',
+      order: -11.65,
+      pathSafe: true,
+      test(_lower, raw) {
+        const request = parseRunRequest(raw);
+        return request ? plan(step('powershell.run', commandArgs(request)), 'command-run') : null;
+      },
+    },
+    {
+      // A command typed on its own. Last of all, so a skill that already means these words keeps them.
+      name: 'commandBare',
+      order: 1000,
+      pathSafe: true,
+      test(_lower, raw) {
+        const request = parseBareCommand(raw);
+        return request ? plan(step('powershell.run', commandArgs(request)), 'command-run') : null;
       },
     },
     {

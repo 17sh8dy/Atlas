@@ -995,6 +995,9 @@ mod tests {
             // Ends the one server Atlas itself started, never anything else. A stop that
             // could not stop Atlas's own model server would be the wrong way round.
             "nova_intelligence_stop",
+            // Takeoff is Atlas's own second window: opening or closing it does nothing to the machine,
+            // and the stop applies to everything run from it.
+            "open_takeoff", "close_takeoff",
             // The updater acts on Atlas itself, never on the person's machine, and only
             // when the person presses Update. An emergency stop that cancelled an install
             // half-way would leave a broken program, so it is deliberately not gated.

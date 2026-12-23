@@ -88,7 +88,7 @@ import { readSmallTalk } from './text/smalltalk';
 import { correctLeadingVerb } from './text/verb-typo';
 import { paraphraseCandidates } from './planner/paraphrase';
 import { CapabilityIndex } from './capabilities';
-import { aboutThisMachine, shouldRouteToAgent, trustPlan, unservedClauses } from './universal/router';
+import { aboutThisMachine, isDetailedBrief, shouldRouteToAgent, trustPlan, unservedClauses } from './universal/router';
 import { untouchedPaths } from './universal/loop';
 import { namedDestinations } from './planner/named-destinations';
 import { reporterFor, type ActivityEvent } from './planner/executor';
@@ -259,6 +259,9 @@ export const CLEAR_SHORT_TERM =
  */
 const REFERS_BACK =
   /\b(?:that|those|it|its|them|they|this|these|the\s+same|instead|there|the\s+(?:issues?|problems?|errors?|bugs?|ones?|files?|results?|first|second|last))\b|^\s*(?:now|actually|also|and|then|ok(?:ay)?|so|but|great|go\s+ahead)\b/i;
+
+/** "why you failed to create …", "what you just changed": about Atlas's own last request, so its record is needed. */
+const ABOUT_WHAT_ATLAS_DID = /\byou\s+(?:just\s+)?(?:failed|couldn['’]?t|could\s+not|didn['’]?t|did|made|created|changed|stopped)\b/i;
 
 export function refersBack(text: string): boolean {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
@@ -867,6 +870,14 @@ export class Engine {
     //     Atlas's record of the previous request as context. Before the one-shot planner, which would see the
     //     sentence with no context at all. Without a model or the Universal Agent it carries on exactly as before.
     const previous = this.previousTask();
+    // 2·. A detailed brief (a long request, or one with its requirements listed) goes straight to the agent, as it was
+    //     written. The one-shot planner below can only pick a few ready-made actions, and answered pages of
+    //     requirements with whichever ones their words resembled. Without a model or the Universal Agent: as before.
+    if (isDetailedBrief(raw)) {
+      const context = previous && (refersBack(raw) || ABOUT_WHAT_ATLAS_DID.test(raw)) ? previous : undefined;
+      const solved = await this.offerToSolve(raw.trim(), ctx, io, signal, true, context, context ? this.shortTerm.toolHint(this.currentRequest) : undefined);
+      if (solved) return solved;
+    }
     /** (2.10 M2) What "it" / "that file" / "the folder you just made" means, from Atlas's own record. */
     let resolution: Resolution = { status: 'none', reference: null };
     if (previous && refersBack(understood)) {

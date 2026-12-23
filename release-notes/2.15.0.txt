@@ -1,0 +1,6 @@
+# What the update prompt says. One plain-language line per change; the first four are shown.
+New: Atlas runs Windows commands without any AI model. Type a command, or ask in plain words ("what's using port 3000", "show the last 5 commits"), and see the output. Commands that change things still ask, as your execution mode sets.
+New: Takeoff, a small always-on-top window (the rocket button) for giving Atlas a task, approving steps and stopping it.
+Better: Settings are tidier. Atlas Pro is collapsed, and About and General are shorter.
+Better: long, detailed requests go to the agent as written, and it is less likely to repeat a failed step or go round in circles.
+Better: writing a file that does not exist yet now creates it, and errors from Windows show their real message.

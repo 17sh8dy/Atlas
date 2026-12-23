@@ -74,6 +74,15 @@ export function TextStyleProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  // Another Atlas window (Takeoff) saved a different style: follow it live.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) setStyle(readStored());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   useEffect(() => {
     const root = document.documentElement;
     // "System" removes the override rather than setting a stack, so the

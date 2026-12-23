@@ -73,25 +73,22 @@ export const PRO_FEATURES: readonly ProFeature[] = [
 
 export function AtlasPro() {
   return (
-    <section className="flex flex-col gap-3">
-      <div className="border-border rounded-xl border px-4 py-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Icons.Gem className="text-primary h-4 w-4 shrink-0" />
-          <h2 className="text-foreground text-sm font-medium">Atlas Pro</h2>
-          <span className="border-primary/30 bg-primary/10 text-primary rounded-full border px-2 py-0.5 text-[10px] font-medium">
-            Coming soon
-          </span>
-        </div>
-        <p className="text-foreground-subtle mt-1.5 text-xs leading-relaxed">
-          A preview of what Atlas Pro may offer one day. None of it exists yet, nothing is for sale,
-          and there is nothing to sign up for. These are plans, and plans change: a feature here may
-          arrive later, arrive differently, or not arrive.
+    <details className="group border-border rounded-xl border">
+      {/* Closed until asked for: none of this can be used today, so it should not fill the page. */}
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+        <Icons.Gem className="text-primary h-4 w-4 shrink-0" />
+        <h2 className="text-foreground text-sm font-medium">Atlas Pro</h2>
+        <span className="border-primary/30 bg-primary/10 text-primary rounded-full border px-2 py-0.5 text-[10px] font-medium">
+          Coming soon
+        </span>
+        <Icons.ChevronDown className="text-foreground-subtle ml-auto h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+
+      <section className="flex flex-col gap-3 px-4 pb-4">
+        <p className="text-foreground-subtle text-xs leading-relaxed">
+          Plans only. None of it exists yet, nothing is for sale, and plans can change. Everything
+          Atlas does today stays free.
         </p>
-        <p className="text-foreground mt-2 text-xs leading-relaxed">
-          Everything Atlas does today stays free. Atlas Pro would only add new things; it would not
-          take anything away from what you already have.
-        </p>
-      </div>
 
       <ul className="flex flex-col gap-3" aria-label="Planned Atlas Pro features">
         {PRO_FEATURES.map(({ id, title, icon: Icon, plan }) => (
@@ -119,6 +116,7 @@ export function AtlasPro() {
           Coming Soon
         </Button>
       </div>
-    </section>
+      </section>
+    </details>
   );
 }

@@ -842,7 +842,7 @@ export function createDevToolsSkills(platform: Platform): Skill[] {
     icon: '💾',
     domain: 'code',
     description:
-      'Replace the entire contents of an existing file. Use code.edit instead when only part of a file needs to change.',
+      'Write the entire contents of a file: replaces an existing file, or creates it if it is not there yet. Use code.edit instead when only part of a file needs to change.',
     needs: ['devtools'],
     risk: 'confirm',
     params: {
@@ -867,7 +867,16 @@ export function createDevToolsSkills(platform: Platform): Skill[] {
           ...(applied.undo ? { undo: applied.undo } : {}),
         };
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : `I couldn't write ${path}.` };
+        const why = e instanceof Error ? e.message : `I couldn't write ${path}.`;
+        // Not there yet: make it. The native create has its own checks (Allowed Folders, never over something there).
+        if (before === null && platform.createFile && /(?:doesn['’]t|does not) exist/i.test(why)) {
+          try {
+            if (await platform.createFile(path, String(args.content))) return { ok: true, message: `Created ${basename(path)} (it wasn't there yet).` };
+          } catch (made) {
+            return { ok: false, error: made instanceof Error ? made.message : why };
+          }
+        }
+        return { ok: false, error: why };
       }
     },
   });

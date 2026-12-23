@@ -817,13 +817,15 @@ export function useAtlas(
     skills.registerMany(withCurrentProject(createRecolorSkills(platform, projectContext), projectContext, platform, memory));
     // Replace across a project (backed up, undoable), code statistics, and a TODO finder.
     skills.registerMany(withCurrentProject(createProjectToolSkills(platform, projectContext), projectContext, platform, memory));
-    // The last resort: a PowerShell script, shown in full and approved every time.
-    const fullAccess = createFullAccessSkill(platform, {
+    // Commands (cmd, PowerShell, any CLI), with or without a model; the execution mode decides when to ask.
+    const commandDeps = {
       mode: () => executionModeRef.current,
       readOutsideContent: () => skills.readOutsideContentRecently(),
-    });
+      projectDir: () => new ProjectContext(memory).get(),
+    };
+    const fullAccess = createFullAccessSkill(platform, commandDeps);
     skills.register(fullAccess);
-    skills.registerMany(createPowerShellSkills(platform, { isOn: isFullAccessOn, skill: fullAccess }));
+    skills.registerMany(createPowerShellSkills(platform, { isOn: isFullAccessOn, skill: fullAccess }, commandDeps));
     // The same fences, but a window the person can see and keep using, read back to confirm it started.
     skills.registerMany(createTerminalSkills(platform));
     skills.register(createProjectServerSkill(platform, () => projectContext.get()));
@@ -915,6 +917,13 @@ export function useAtlas(
     // switches it on, and Atlas works completely with all of it off.
     const intelligence = builtIntelligence.registry;
 
+    // A bigger model is given a longer job. `atlas.agent.context-tokens` pins the working memory (still held to the model's limit).
+    const agentScale = async () => {
+      const capacity = await intelligence.active()?.capacity?.().catch(() => null);
+      const pinned = await storage.get<number>('atlas.agent.context-tokens').catch(() => undefined);
+      return scaleFor(capacity, pinned);
+    };
+
     // The developer agent needs `intelligence` (to ask the selected model itself) and
     // `skills` (to validate/run each step it proposes) both already built,
     // which is why this registration sits after them rather than beside the
@@ -926,12 +935,7 @@ export function useAtlas(
         phrasing,
         getExecutionMode: () => executionModeRef.current,
         research: researchNotes,
-        // A bigger model is given a longer job. `atlas.agent.context-tokens` pins the working memory (still held to the model's limit).
-        getScale: async () => {
-          const capacity = await intelligence.active()?.capacity?.().catch(() => null);
-          const pinned = await storage.get<number>('atlas.agent.context-tokens').catch(() => undefined);
-          return scaleFor(capacity, pinned);
-        },
+        getScale: agentScale,
       }),
     );
     // Same reasoning, same shape, for the UI-driving agent — see
@@ -951,6 +955,7 @@ export function useAtlas(
         skills,
         intelligence,
         phrasing,
+        getScale: agentScale,
         runStore: agentRunStore,
         // Plan First: explore read-only, then ONE plan card; the task kernel runs only the approved plan and saves progress.
         runPlan: (plan, runCtx) => taskKernel.run(plan, runCtx as unknown as EngineIO),

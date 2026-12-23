@@ -44,11 +44,42 @@ export const SCORE_FLOOR = 7;
 const PC_THING =
   /\b(?:files?|folders?|director(?:y|ies)|documents?|downloads?|desktop|pictures?|photos?|videos?|music|drive|disk|storage|space|recycle|trash|zip|archive|backup|windows?|apps?|programs?|process(?:es)?|startup|screenshots?|screen|clipboard|project|repo|repository|branch|commit|git|tests?|build|packages?|dependencies|installers?|logs?|exe|pdf|txt|docx?|xlsx?|png|jpe?g|mp[34]|network|wifi|ip|ping|dns|volume|brightness|battery|printer|settings|terminal|powershell|command|script|server|memory|cpu|ram|todos?|notes?|reminders?|calendar)\b/i;
 
+/** A numbered or bulleted line: how people write out requirements and rules. */
+const LIST_LINE = /^[ \t]*(?:\d{1,2}[.)]|[-*•])[ \t]+\S/gm;
+/** A sentence or line that opens with a job, or says there is one. Only looked for near the start of the message. */
+const OPENS_A_JOB =
+  /(?:^|[\n.:!]\s*)(?:please\s+)?(?:investigate|inspect|analy[sz]e|review|audit|implement|write|add|improve|refactor|set\s+up|create|make|build|fix|find|check|test|run|update|change|rename|move|copy|delete|remove|organi[sz]e|sort|clean|install|look\s+(?:at|through|for|in))\b|\byour\s+(?:task|job|goal)\s+is\b|\bi\s+(?:want|need)\s+you\s+to\b/i;
+/** How much of a long message is read to see what it is about; the rest is detail (or something pasted in). */
+const HEAD_CHARS = 400;
+/** Past this length a message is a brief if it is a job at all: the short-request signals no longer apply. */
+const SHORT_REQUEST = 600;
+
+/**
+ * A detailed brief: a job written out at length, usually with numbered requirements. Every such message used to be
+ * refused as "too long to judge safely" and went to the one-shot planner instead, which turned pages of requirements
+ * into one unrelated action ("Working in <folder>"). More detail is a reason to work step by step, not a reason not to.
+ *
+ * It is a brief when it is long or is a list of three or more items, opens with a job, and that opening names something
+ * on this PC. A list alone is not enough ("write a poem with: 1. …"), nor is length (a pasted article or log).
+ */
+export function isDetailedBrief(text: string): boolean {
+  const t = String(text ?? '').trim();
+  const items = t.match(LIST_LINE)?.length ?? 0;
+  if (t.length <= SHORT_REQUEST && items < 3) return false;
+  const head = t.slice(0, HEAD_CHARS);
+  if (!OPENS_A_JOB.test(head)) return false;
+  if (LOCAL_PATH.test(head)) return true;
+  // With no path, be stricter: requirements are listed, it is not asking for text, and it is about a PC or an app.
+  return items >= 3 && !GENERATIVE.test(t) && !t.endsWith('?') && (PC_THING.test(head) || MAKES_SOFTWARE.test(head));
+}
+const MAKES_SOFTWARE = /\b(?:application|web\s*(?:app|site|page)|website|game|tool|extension|bot|dashboard)\b/i;
+
 export function shouldRouteToAgent(text: string, index: CapabilityIndex): RouteDecision {
   const t = String(text ?? '').trim();
   const words = t.split(/\s+/).filter(Boolean);
   if (words.length < 4) return { route: false, reason: 'too short to be a multi-part job' };
-  if (t.length > 600) return { route: false, reason: 'too long to judge safely' };
+  if (isDetailedBrief(t)) return { route: true, reason: 'a detailed brief' };
+  if (t.length > SHORT_REQUEST) return { route: false, reason: 'long, but not a job on this PC' };
   if (t.endsWith('?')) return { route: false, reason: 'a question' };
   if (GENERATIVE.test(t)) return { route: false, reason: 'asks for text or an explanation, not an action' };
   const chained = CHAIN.test(t) || chainClauses(t).length >= 2;
@@ -82,7 +113,7 @@ const MY_THING =
  */
 export function aboutThisMachine(text: string): boolean {
   const t = String(text ?? '');
-  return t.length <= 600 && (LOCAL_PATH.test(t) || MY_THING.test(t));
+  return t.length <= SHORT_REQUEST && (LOCAL_PATH.test(t) || MY_THING.test(t));
 }
 
 /** Verbs that, right after "and", begin a second action ("find X and open its folder"). */

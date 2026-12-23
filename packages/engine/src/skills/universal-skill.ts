@@ -12,6 +12,7 @@ import { Executor } from '../planner/executor';
 import { createPhrasing, type Phrasing } from '../phrasing';
 import { runUniversalTask } from '../universal/loop';
 import type { AgentDeps, AgentRunSeed } from '../agent/loop';
+import type { AgentScale } from '../agent/scale';
 import { AgentRunRecorder, seedFrom, type AgentRunStore } from '../agent/run-state';
 import { describeTask, PLAN_FIRST_LOOKED } from '../task/kernel';
 
@@ -68,6 +69,8 @@ export interface UniversalAgentSkillOptions {
   /** The engine's Allowed-Folder pre-approval, so an agent step is judged like the same step typed by the person. */
   isPreapproved?: AgentDeps['isPreapproved'];
   trace?: AgentDeps['trace'];
+  /** How big a job the connected model is given (agent/scale.ts), read per task. Absent: the standard size. */
+  getScale?: () => Promise<AgentScale | undefined> | AgentScale | undefined;
 }
 
 export const UNIVERSAL_AGENT_OFF =
@@ -108,7 +111,10 @@ export function createUniversalAgentSkill(options: UniversalAgentSkillOptions): 
       // mode, refusals, the content policy, Allowed Folders, the UI-consequence check and F8 all apply, and the loop
       // still refuses tainted or ungrounded destructive actions. `cautious: true` keeps the old ask-before-every-
       // action behaviour for a caller that wants it.
-      const base: AgentDeps = args.cautious === true ? { ...deps, getExecutionMode: () => 'confirmActions' } : deps;
+      const scale = await Promise.resolve(options.getScale?.()).catch(() => undefined);
+      if (scale) ctx.activity?.note('Working memory', scale.basis);
+      const sized: AgentDeps = scale ? { ...deps, scale } : deps;
+      const base: AgentDeps = args.cautious === true ? { ...sized, getExecutionMode: () => 'confirmActions' } : sized;
       let goal = String(args.goal ?? '');
 
       // Plan First: look first (read-only), then present ONE plan; only the approved plan runs, as a persistent task.

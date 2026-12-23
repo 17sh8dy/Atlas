@@ -51,6 +51,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(STORAGE_KEY, mode);
   }, [mode]);
 
+  // Another Atlas window (Takeoff) changed the theme: follow it live.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) setMode(readStoredMode());
+      else if (e.key === ACCENT_KEY) setAccent(readStoredAccent());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   // Track OS theme changes while in "system" mode.
   useEffect(() => {
     if (mode !== 'system') return;

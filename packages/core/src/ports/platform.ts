@@ -800,6 +800,12 @@ export interface Platform {
    */
   runPowerShell?(script: string, cwd?: string): Promise<ToolResult>;
   /**
+   * Run any cmd or PowerShell command as the signed-in user (never elevated), under the emergency stop, for at
+   * most ten minutes. With Full access off the native side applies the refusal table and Allowed Folders; with
+   * it on those are lifted and a risky command raises a native box.
+   */
+  runCommand?(shell: CommandShell, script: string, cwd?: string): Promise<ToolResult>;
+  /**
    * Full access: any PowerShell or cmd command as administrator, off unless the person turns it on.
    * The native side holds the switch, asks before turning it on, and raises its own box for the
    * commands it recognises as risky.
@@ -1386,6 +1392,12 @@ export interface Platform {
   searxngConfigure?(url: string, allowPrivate: boolean): Promise<SearxngSetup>;
   /** One real search against the configured server, reported in words. Never rejects. */
   searxngTest?(): Promise<SearxngTestReport>;
+
+  /** Atlas Takeoff, the compact second window (desktop only). */
+  takeoff?: {
+    open(): Promise<void>;
+    close(): Promise<void>;
+  };
 
   /**
    * The emergency stop, when this build has a native one — see

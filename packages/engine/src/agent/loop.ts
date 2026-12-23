@@ -291,6 +291,10 @@ export interface AgentTaskConfig {
    * on; the loop never accepts a "done" that Atlas's own record contradicts without saying so. Absent: accepted.
    */
   challengeDone?(view: { goal: string; steps: readonly AgentStepLog[]; summary: string }): string | null;
+  /** Tell the model once that it is repeating an action that already failed, and stop only if it insists. Absent: stop at once. */
+  warnRepeatedFailure?: boolean;
+  /** Give a model that only re-reads what it has seen the `challengeDone` check once before its task is closed. Absent: closed. */
+  challengeCircles?: boolean;
   /** Total failed actions after which the task stops instead of trying again. Absent: only the same-failure rule. */
   maxFailures?: number;
   /**
@@ -552,11 +556,15 @@ export async function runAgentTask(
     };
   };
 
+  /** The model's most recent "done" summary that Atlas challenged (it is what the model found, even if unproven). */
+  let lastClaim: string | undefined;
   const finish = (ok: boolean, message: string, reason: AgentStopReason, plan?: ProposedPlan): AgentTaskReport => {
     deps.run?.end?.({ reason, ok });
     // A plan is shown by whoever asked for it (as one card), not narrated here.
     if (reason === 'planned') return { ok, message, steps, iterations: steps.length, stoppedBecause: reason, ...(plan ? { plan } : {}), ...base() };
     const v = verification();
+    // It had already written up what it found, was asked to check it, and then got stuck: the findings are still worth having.
+    if (reason !== 'done' && lastClaim && !message.includes(lastClaim)) message = `${message}\nWhat the model had reported before that (Atlas did not check it): ${lastClaim}`;
     // A task that changed the project and never saw it work is not reported as a success.
     let text = config.frame ? config.frame({ message, steps, reason, ok, goal }) : message;
     let good = ok;
@@ -606,8 +614,9 @@ export async function runAgentTask(
    */
   const lookedAt = new Map<string, string>();
   let repeatedLooks = 0;
-  /** The model's most recent "done" summary that Atlas challenged (it is what the model found, even if unproven). */
-  let lastClaim: string | undefined;
+  let circled = false;
+  /** Failed actions the model was already told not to repeat (see `warnRepeatedFailure`). */
+  const warnedRepeats = new Set<string>();
   /** Further read-only calls from the same reply, run one per iteration without asking the model again. */
   const queue: ProposedAction[] = [];
   /** The server refused tools once: text for the rest of the task. */
@@ -1024,6 +1033,16 @@ export async function runAgentTask(
     if (!config.proposePlan && lookedAt.has(signature)) {
       repeatedLooks += 1;
       if (repeatedLooks >= 3) {
+        // Going round in circles is this model's way of being finished, so it gets the same check a "done" gets: an app with
+        // no edit button was accepted this way, its requirements never looked at again (2026-12-20).
+        const challenge = config.challengeCircles && !circled && lastClaim === undefined ? config.challengeDone?.({ goal, steps, summary: '' }) : null;
+        if (challenge) {
+          circled = true;
+          challenges += 1;
+          repeatedLooks = 0;
+          history.push({ full: `(You keep looking at things you have already seen. Atlas checked what actually ran: ${challenge})`, compact: '(going in circles: told what to check)' });
+          continue;
+        }
         // The model's own last "done" (challenged, then re-reading) is what it found: keep it, or the finding is lost
         // and a follow-up ("fix that") has nothing to go on (ct-inspect-then-fix, 2026-11-17). Atlas's report still
         // states what is and is not covered.
@@ -1036,6 +1055,14 @@ export async function runAgentTask(
       continue;
     }
     if (failed.has(signature)) {
+      if (config.warnRepeatedFailure && !warnedRepeats.has(signature)) {
+        warnedRepeats.add(signature);
+        history.push({
+          full: `(${skillId} with exactly those arguments already failed, so it was not run again. Try something DIFFERENT, or if nothing else can do it, reply {"done":true,"summary":...} with what you found, what was done and what could not be.)`,
+          compact: `(${skillId}: already failed, not repeated)`,
+        });
+        continue;
+      }
       return finish(
         steps.some((s) => s.ok),
         "That's the exact action that already failed — stopping rather than repeat it. Here's where things stand.",

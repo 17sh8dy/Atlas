@@ -1,28 +1,24 @@
 /**
- * `powershell.run` — run a PowerShell script when no other skill fits. The last resort.
+ * `powershell.run` — the general command tool: any cmd or PowerShell command, script or command-line
+ * program, as the signed-in user. It needs no model (the grammar reaches it from typed commands) and is the
+ * same tool a connected model or the developer agent uses, so there is one way commands run.
  *
- * Atlas has a skill for nearly everything a person would reach for PowerShell to do, each with
- * its own checks; a general runner is the one tool that could walk round all of them, so it is
- * fenced in (the whole story is in `apps/desktop/src-tauri/src/powershell.rs`):
- *
- *  - **The person reads the whole script first.** `preview` puts it on the confirmation card, and
- *    a preview is never softened by an execution mode or by Allowed Folders, Do It + included
- *    (`safety/dangerous.ts`). An approval is for that script: `run` refuses if it is not the one
- *    that was shown.
- *  - **Refusals** for the classes of thing that have their own gated skills, or that exist to hide
- *    what a script does (`safety/powershell-policy.ts`), checked here before a card is drawn and
- *    again in Rust, next to the machine.
- *  - **Allowed Folders**: any drive path the script spells out must be inside one, and if it is
- *    not the usual "Add It? / Not Now" card is offered.
- *  - A time limit, capped output, and the emergency stop.
- *
- * Reached by `run powershell: …` (the grammar), by the AI planner when nothing else fits, and by
- * the developer agent. It is deliberately NOT a way to be quicker: if there is a skill for the
- * job, the skill is the better answer, and the description says so to the planner.
+ * Who decides what:
+ *  - **Execution mode** decides when Atlas asks. A command it can tell only reads runs straight away. Do It +
+ *    runs the others too, except the ones the native side calls risky (deleting, publishing, installing,
+ *    security and so on). Every other mode shows the command first. Text Atlas just read from elsewhere (a web
+ *    page, a file) always brings the card back.
+ *  - **Full access off**: the refusal table (`safety/powershell-policy.ts`) and Allowed Folders apply, both
+ *    repeated natively in `powershell.rs`. These are Atlas's own limits and are worded as such.
+ *  - **Full access on**: those two limits are lifted. Commands still run as the normal user; only one that
+ *    needs administrator rights goes to the elevated helper (`shell.full`), where Windows asks. Risky ones
+ *    raise a native box this window cannot answer.
+ *  - Time limit, capped output and the emergency stop apply to all of it.
  */
 
 import { previewOutput } from './output-preview';
-import type { Platform, Skill, SkillArgs } from '@atlas/core';
+import type { CommandShell, ExecutionMode, Platform, Skill, SkillArgs, ToolResult } from '@atlas/core';
+import { isHarmlessCommand, needsAdministrator, windowsRefused } from '../safety/command-checks';
 import { isVerifiedReadOnly } from '../safety/powershell-readonly';
 import { MAX_SCRIPT_CHARS, powershellRefusal } from '../safety/powershell-policy';
 
@@ -38,87 +34,209 @@ function fingerprint(script: string, cwd: string): string {
 }
 
 
-/**
- * `full`: the Full access skill and its switch. While the switch is on, "run powershell: …" goes there
- * instead, so asking for PowerShell by name does not land on the fenced runner.
- */
-export function createPowerShellSkills(platform: Platform, full?: { isOn: () => boolean; skill: Skill }): Skill[] {
-  const fenced: Skill[] = [
-    {
-      id: 'powershell.run',
-      label: 'Run a PowerShell script',
-      icon: '🖥️',
-      domain: 'powershell',
-      description:
-        'LAST RESORT. Run a short PowerShell script and report what it printed, when no other skill can do the job. Prefer a dedicated skill: files, apps, windows, settings, git, build and the rest each have their own checks. The person is shown the whole script and must approve it every time. Refused outright: elevation, encoded or built-up commands, downloads, permanent deletes, disks/registry/services/scheduled tasks, ending processes, credentials, keystrokes. Any drive path in the script must be inside Allowed Folders. 60 second limit.',
-      needs: ['devtools'],
-      risk: 'confirm',
-      examples: ['run powershell: Get-ChildItem D:\\Dev | Select-Object Name, Length'],
-      params: {
-        script: {
-          type: 'string',
-          required: true,
-          description: `the PowerShell to run (at most ${MAX_SCRIPT_CHARS} characters)`,
-        },
-        cwd: {
-          type: 'string',
-          required: false,
-          description: 'the folder to start in; must be an allowed folder. Defaults to the home folder.',
-        },
+function createFencedSkill(platform: Platform): Skill {
+  return {
+    id: 'powershell.run',
+    label: 'Run a command',
+    icon: '🖥️',
+    domain: 'powershell',
+    description:
+      'Run any Windows command, script or command-line tool (PowerShell or Command Prompt: git, cmake, compilers, package managers, application CLIs) and report its output and exit code. Use a dedicated action when there is one; otherwise use this. It runs as the signed-in user. With Full access off, Atlas refuses risky classes (deleting, registry, services, downloads, ending programs) and paths outside Allowed Folders. 10 minute limit; use terminal.open for something that keeps running.',
+    needs: ['devtools'],
+    risk: 'confirm',
+    examples: ['run powershell: Get-ChildItem D:\\Dev | Select-Object Name, Length', 'run npm test'],
+    params: {
+      shell: {
+        type: 'string',
+        required: false,
+        enum: ['powershell', 'cmd'],
+        default: 'powershell',
+        description: 'which shell the command is written for; cmd for programs such as git, npm or cmake',
       },
-      summarize: () => 'run a PowerShell script',
-      guard: (args) => (typeof args.script === 'string' && args.script.trim() ? powershellRefusal(args.script) : null),
-      async preview(args) {
-        const script = String(args.script ?? '');
-        const refusal = powershellRefusal(script);
-        if (refusal) return { kind: 'refuse', error: refusal };
-        const cwd = String(args.cwd ?? '');
-        return {
-          kind: 'ask',
-          question: 'Run this PowerShell script?',
-          detail: `${script.trim()}${cwd ? `\n\n(starting in ${cwd})` : ''}`,
-          fingerprint: fingerprint(script, cwd),
-          // Only a script that the strict read-only parser accepts; Do It + alone honours it.
-          autoInDoItPlus: isVerifiedReadOnly(script),
-        };
+      script: {
+        type: 'string',
+        required: true,
+        description: `the command or script to run (at most ${MAX_SCRIPT_CHARS} characters)`,
       },
-      async run(args, ctx) {
-        const script = String(args.script ?? '');
-        const cwd = String(args.cwd ?? '');
-        const refusal = powershellRefusal(script);
-        if (refusal) return { ok: false, error: refusal };
-        // An approval is for the script that was shown.
-        if (ctx.approvedPreview !== undefined && ctx.approvedPreview !== fingerprint(script, cwd)) {
-          return { ok: false, error: 'That is not the script you approved, so I did not run it.' };
-        }
-        if (!platform.runPowerShell) return { ok: false, error: "I can't run PowerShell on this device." };
-        try {
-          const result = await platform.runPowerShell(script, cwd || undefined);
-          const out = [result.stdout, result.stderr].filter((s) => s.trim()).join('\n');
-          const body = out ? previewOutput(out, 60, { keepBlank: true }) : '(no output)';
-          if (result.ok) {
-            return { ok: true, message: `Done.\n\n${body}`, data: result };
-          }
-          return {
-            ok: false,
-            error: `${result.exitCode === null ? 'It did not finish.' : `It ended with exit code ${result.exitCode}.`}\n\n${body}`,
-          };
-        } catch (e) {
-          return { ok: false, error: e instanceof Error ? e.message : String(e) };
-        }
+      cwd: {
+        type: 'string',
+        required: false,
+        description: 'the folder to start in; must be an allowed folder. Defaults to the home folder.',
       },
     },
-  ];
-  if (!full) return fenced;
+    summarize: () => 'run a command',
+    guard: (args) => (typeof args.script === 'string' && args.script.trim() ? powershellRefusal(args.script) : null),
+    async preview(args) {
+      const script = String(args.script ?? '');
+      const refusal = powershellRefusal(script);
+      if (refusal) return { kind: 'refuse', error: refusal };
+      const cwd = String(args.cwd ?? '');
+      return {
+        kind: 'ask',
+        question: 'Run this PowerShell script?',
+        detail: `${script.trim()}${cwd ? `\n\n(starting in ${cwd})` : ''}`,
+        fingerprint: fingerprint(script, cwd),
+        // Only a script that the strict read-only parser accepts; Do It + alone honours it.
+        autoInDoItPlus: isVerifiedReadOnly(script),
+      };
+    },
+    async run(args, ctx) {
+      const script = String(args.script ?? '');
+      const cwd = String(args.cwd ?? '');
+      const refusal = powershellRefusal(script);
+      if (refusal) return { ok: false, error: refusal };
+      // An approval is for the script that was shown.
+      if (ctx.approvedPreview !== undefined && ctx.approvedPreview !== fingerprint(script, cwd)) {
+        return { ok: false, error: 'That is not the script you approved, so I did not run it.' };
+      }
+      if (!platform.runPowerShell) return { ok: false, error: "I can't run PowerShell on this device." };
+      try {
+        const result = await platform.runPowerShell(script, cwd || undefined);
+        const out = [result.stdout, result.stderr].filter((s) => s.trim()).join('\n');
+        const body = out ? previewOutput(out, 60, { keepBlank: true }) : '(no output)';
+        if (result.ok) {
+          return { ok: true, message: `Done.\n\n${body}`, data: result };
+        }
+        return {
+          ok: false,
+          error: `${result.exitCode === null ? 'It did not finish.' : `It ended with exit code ${result.exitCode}.`}\n\n${body}`,
+        };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+  };
+}
+
+const shellOf = (args: SkillArgs): CommandShell => (args.shell === 'cmd' ? 'cmd' : 'powershell');
+const shellName = (shell: CommandShell) => (shell === 'cmd' ? 'Command Prompt' : 'PowerShell');
+
+const ATLAS_LIMIT = 'That is Atlas’s own limit, not Windows: turning on Full access in Settings → General lifts it.';
+
+/** The refusal table, read the way each shell reads the script: `^` and a quoted command name are still the command. */
+export function commandRefusal(shell: CommandShell, script: string): string | null {
+  if (shell !== 'cmd') return powershellRefusal(script);
+  return powershellRefusal(script.replace(/\^/g, '').replace(/(^|[&|(]\s*)"([^"\n]*)"/g, '$1$2'));
+}
+
+/** What happened, in words that separate Atlas's limits from Windows's and never call a failure a success. */
+function report(shell: CommandShell, script: string, result: ToolResult, full: boolean) {
+  const out = [result.stdout, result.stderr].filter((s) => s.trim()).join('\n');
+  const body = out ? previewOutput(out, 60, { keepBlank: true }) : '(no output)';
+  const ran = `${shellName(shell)}: ${script.trim()}`;
+  if (result.ok) return { ok: true as const, message: `Done. ${ran}\n\n${body}`, data: result };
+  let why = result.exitCode === null ? 'It did not finish.' : `It ended with exit code ${result.exitCode}.`;
+  if (result.exitCode === null) why += ' For something that keeps running, ask me to run it in a terminal.';
+  if (windowsRefused(out)) {
+    why += full
+      ? ' Windows refused it: it needs administrator rights. Say “run as admin: ” followed by the command.'
+      : ' Windows refused it: it needs rights your account does not have here. With Full access on, I can ask Windows for administrator permission.';
+  }
+  return { ok: false as const, error: `${why} ${ran}\n\n${body}` };
+}
+
+export interface CommandDeps {
+  mode: () => ExecutionMode;
+  readOutsideContent: () => boolean;
+  /** The current project's folder, for commands that belong in one. */
+  projectDir?: () => Promise<string | null>;
+}
+
+const NEEDS_PROJECT = 'Which project? Say “use D:\\Dev\\MyApp as my project” once, then ask again.';
+
+/** `args` with the folder filled in from the current project, or null when one is needed and there is none. */
+async function placed(args: SkillArgs, deps?: CommandDeps): Promise<SkillArgs | null> {
+  if (!args.project || args.cwd) return args;
+  const dir = (await deps?.projectDir?.()) ?? null;
+  if (dir) return { ...args, cwd: dir };
+  return args.project === 'need' ? null : args;
+}
+
+/**
+ * `full`: the Full access skill and its switch. With `platform.runCommand` (the desktop app) this skill runs
+ * commands itself, as the normal user, and hands only administrator work to `full.skill`. `deps` is what lets
+ * the execution mode decide when to ask; without it every command is shown first.
+ */
+export function createPowerShellSkills(
+  platform: Platform,
+  full?: { isOn: () => boolean; skill: Skill },
+  deps?: CommandDeps,
+): Skill[] {
+  const fenced = createFencedSkill(platform);
   const through = (args: SkillArgs): SkillArgs => {
-    const out: SkillArgs = { command: String(args.script ?? ''), shell: 'powershell' };
+    const out: SkillArgs = { command: String(args.script ?? ''), shell: shellOf(args) };
     if (args.cwd) out.cwd = args.cwd;
     return out;
   };
-  return fenced.map((skill) => ({
-    ...skill,
-    guard: (args) => (full.isOn() ? null : (skill.guard?.(args) ?? null)),
-    preview: async (args, ctx) => (full.isOn() ? full.skill.preview!(through(args), ctx) : skill.preview!(args, ctx)),
-    run: (args, ctx) => (full.isOn() ? full.skill.run(through(args), ctx) : skill.run(args, ctx)),
-  }));
+  const isOn = () => full?.isOn() === true;
+  /** Full access on, and this one cannot run without administrator rights (or there is no unelevated runner). */
+  const elevated = (args: SkillArgs) => isOn() && (!platform.runCommand || needsAdministrator(String(args.script ?? '')));
+
+  const skill: Skill = {
+    ...fenced,
+    params: {
+      ...fenced.params,
+      project: { type: 'string', required: false, enum: ['need', 'prefer'], description: 'start in the current project when no cwd is given' },
+    },
+    guard: (args) => {
+      if (isOn() || typeof args.script !== 'string' || !args.script.trim()) return null;
+      const refusal = commandRefusal(shellOf(args), args.script);
+      if (!refusal) return null;
+      return platform.runCommand && full ? `${refusal} ${ATLAS_LIMIT}` : refusal;
+    },
+    async preview(given, ctx) {
+      const args = await placed(given, deps);
+      if (!args) return { kind: 'refuse', error: NEEDS_PROJECT };
+      if (elevated(args)) return full!.skill.preview!(through(args), ctx);
+      // No general runner on this device: the plain PowerShell card and run, as it always was.
+      if (!platform.runCommand) return fenced.preview!(args, ctx);
+      const shell = shellOf(args);
+      const script = String(args.script ?? '');
+      const cwd = String(args.cwd ?? '');
+      const refusal = isOn() ? null : commandRefusal(shell, script);
+      if (refusal) return { kind: 'refuse', error: full ? `${refusal} ${ATLAS_LIMIT}` : refusal };
+      const print = fingerprint(`${shell}:${script}`, cwd);
+      const ask = (note = '') => ({
+        kind: 'ask' as const,
+        question: `Run this in ${shellName(shell)}?`,
+        detail: `${script.trim()}${cwd ? `\n\n(starting in ${cwd})` : ''}${note}`,
+        fingerprint: print,
+        autoInDoItPlus: !deps && shell === 'powershell' && isVerifiedReadOnly(script),
+      });
+      if (!deps) return ask();
+      // With Full access on, a risky command raises a Windows box of its own; asking here too would be two.
+      const risky = platform.fullAccess ? await platform.fullAccess.check(shell, script) : 'unknown';
+      if (isOn() && risky) return { kind: 'proceed', fingerprint: print };
+      if (deps.readOutsideContent()) return ask('\n\n(I have just been reading text you did not write, so check that this is what you want.)');
+      if (!risky && isHarmlessCommand(shell, script)) return { kind: 'proceed', fingerprint: print };
+      const mode = deps.mode();
+      if (!risky && (mode === 'doItPlus' || (isOn() && mode === 'doIt'))) return { kind: 'proceed', fingerprint: print };
+      return ask(risky && risky !== 'unknown' ? `\n\n${risky}` : '');
+    },
+    async run(given, ctx) {
+      const args = await placed(given, deps);
+      if (!args) return { ok: false, error: NEEDS_PROJECT };
+      if (elevated(args)) return full!.skill.run(through(args), ctx);
+      const shell = shellOf(args);
+      const script = String(args.script ?? '');
+      const cwd = String(args.cwd ?? '');
+      if (!platform.runCommand) {
+        return shell === 'cmd' ? { ok: false, error: "I can't run Command Prompt commands on this device." } : fenced.run(args, ctx);
+      }
+      const refusal = isOn() ? null : commandRefusal(shell, script);
+      if (refusal) return { ok: false, error: full ? `${refusal} ${ATLAS_LIMIT}` : refusal };
+      if (ctx.approvedPreview !== undefined && ctx.approvedPreview !== fingerprint(`${shell}:${script}`, cwd)) {
+        return { ok: false, error: 'That is not the command you approved, so I did not run it.' };
+      }
+      try {
+        const out = report(shell, script, await platform.runCommand(shell, script, cwd || undefined), isOn());
+        // Say where it ran when Atlas chose the folder, so a command in the wrong project is noticed.
+        if (!given.cwd && cwd) return out.ok ? { ...out, message: `${out.message}\n\n(in ${cwd})` } : { ...out, error: `${out.error}\n\n(in ${cwd})` };
+        return out;
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+  };
+  return [skill];
 }

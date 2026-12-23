@@ -104,7 +104,20 @@ import type {
   InputProbe,
 } from '@atlas/core';
 import { parseInputBlock } from '@atlas/core';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke as invokeNative, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
+
+/**
+ * Every native command. The native side refuses with a plain string ("Something is already there."), and callers show
+ * `e.message` when given an `Error` and a vague "I couldn't…" otherwise, so the real reason never reached anyone.
+ * Turning the string into an `Error` here keeps it for all of them.
+ */
+async function invoke<T>(command: string, ...rest: [args?: InvokeArgs, options?: InvokeOptions]): Promise<T> {
+  try {
+    return await invokeNative<T>(command, ...rest);
+  } catch (err) {
+    throw typeof err === 'string' ? new Error(err) : err;
+  }
+}
 
 /**
  * An input command. If the native side refuses the target — a Windows
@@ -113,8 +126,8 @@ import { invoke } from '@tauri-apps/api/core';
  * so the reason survives all the way to what the person is told.
  */
 function invokeInput<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return invoke<T>(command, args).catch((err: unknown) => {
-    throw parseInputBlock(err) ?? err;
+  return invokeNative<T>(command, args).catch((err: unknown) => {
+    throw parseInputBlock(err) ?? (typeof err === 'string' ? new Error(err) : err);
   });
 }
 
@@ -405,6 +418,8 @@ export function createTauriPlatform(): Platform {
       invoke<ToolResult>('run_devtool', { cwd, tool, arg: arg ?? null }),
     runPowerShell: (script, cwd) =>
       invoke<ToolResult>('run_powershell', { script, cwd: cwd ?? null }),
+    runCommand: (shell, script, cwd) =>
+      invoke<ToolResult>('run_command', { shell, script, cwd: cwd ?? null }),
     fullAccess: {
       status: () => invoke<boolean>('full_access_status'),
       set: (enabled) => invoke<boolean>('full_access_set', { enabled }),
@@ -560,6 +575,11 @@ export function createTauriPlatform(): Platform {
     windowsCompatibility: () => invoke<WindowsCompatibility>('windows_compatibility'),
 
     logDiagnostic: (scope, message) => invoke<void>('log_diagnostic', { scope, message }),
+
+    takeoff: {
+      open: () => invoke<void>('open_takeoff'),
+      close: () => invoke<void>('close_takeoff'),
+    },
 
     // The emergency stop. `onHalt` listens for the native event rather than
     // for the button's own promise, so a halt from the key and a halt from the

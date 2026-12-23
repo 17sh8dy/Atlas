@@ -46,6 +46,7 @@ import { isTauri, listCloudProviders } from '@atlas/platform';
 import { loadLocalAiRuntime, type LocalAiRuntime } from '../atlas/buildIntelligence';
 import { Icons, Spinner, cn } from '@atlas/ui';
 import { TitleBar } from '../components/TitleBar';
+import { useTakeoffHost } from '../takeoff/useTakeoffHost';
 import { Conversation } from '../pages/Conversation';
 import {
   DEFAULT_SCROLL,
@@ -326,6 +327,9 @@ function Ready({
     voice.stop,
     presence,
   );
+
+  // Takeoff (the compact second window) flies tasks through this same engine.
+  useTakeoffHost(atlas, executionMode);
 
   /**
    * The stop key as Windows has it registered, for the composer's hint and
@@ -1021,6 +1025,14 @@ function Ready({
                   }}
                 >
                   <Icons.AudioLines className="h-3.5 w-3.5" />
+                </ChromeButton>
+              )}
+              {platform.takeoff && (
+                <ChromeButton
+                  label="Atlas Takeoff: a compact window that flies a task"
+                  onClick={() => void platform.takeoff?.open()}
+                >
+                  <Icons.Rocket className="h-3.5 w-3.5" />
                 </ChromeButton>
               )}
               <ChromeButton

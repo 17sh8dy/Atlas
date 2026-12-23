@@ -158,6 +158,8 @@ export interface RunOptions {
   planRunner?: boolean;
   /** A ceiling for the one-shot planner's route (measurement: tools vs text for the planner alone). */
   plannerRoute?: 'tools' | 'schema' | 'text';
+  /** The job size the app gives the agent for this model (agent/scale.ts). Unset: the standard size. */
+  scale?: import('../../src/agent/scale').AgentScale;
 }
 
 /** One task, start to finish. Several requests in `request` are asked in order to the SAME engine (follow-ups). */
@@ -216,7 +218,7 @@ export async function runTask(opts: RunOptions): Promise<RunRecord> {
         host: { run: (p, io, extra) => engineRef.current!.run(p, io as never, extra), mode: () => mode, planApproval: (st) => createPhrasing().planApproval(st) },
       })
     : undefined;
-  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.batchReads ? { batchReads: true } : {}), ...(opts.agentNative ? { nativeTools: opts.agentNative } : {}), ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}), ...(kernel ? { runPlan: (plan, c) => kernel.run(plan, c as never) } : {}) }));
+  skills.register(createUniversalAgentSkill({ skills, intelligence, getExecutionMode: () => mode, isEnabled: () => agentOn, ...(opts.scale ? { getScale: () => opts.scale } : {}), ...(opts.batchReads ? { batchReads: true } : {}), ...(opts.agentNative ? { nativeTools: opts.agentNative } : {}), ...(opts.agentRuns ? { runStore: opts.agentRuns } : {}), ...(kernel ? { runPlan: (plan, c) => kernel.run(plan, c as never) } : {}) }));
 
   const engine = new Engine({
     skills,

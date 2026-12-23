@@ -48,11 +48,12 @@ export const ALWAYS_ASK_IN_DO_IT_PLUS: ReadonlySet<string> = new Set([
   'system.sleep',
   'system.shutdownIn',
   'ui.drive',
+  // Its own preview applies the execution mode (and still asks about risky commands in every mode).
+  // Listed so that, should it ever run without that preview, it asks.
+  'powershell.run',
   // A quick scan leaves anything found to Defender's own settings (usually quarantine), and either
   // scan runs for minutes: the person starts it, never a mode that skips questions.
   'security.defenderScan',
-  // Whatever the script says, the person reads all of it first, in every mode.
-  'powershell.run',
 ]);
 
 // A verb counts where a word starts: at the start of an id segment (`files.deleteAll`) or at a capital

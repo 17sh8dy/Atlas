@@ -92,6 +92,7 @@ mod elevation;
 mod uia;
 #[cfg(windows)]
 mod agent_cursor;
+mod takeoff;
 #[cfg(windows)]
 mod screen;
 #[cfg(windows)]
@@ -283,6 +284,8 @@ pub fn run() {
             show_window,
             hide_window,
             toggle_window,
+            takeoff::open_takeoff,
+            takeoff::close_takeoff,
             platform::search_files,
             platform::open_path,
             platform::reveal_path,
@@ -503,6 +506,7 @@ pub fn run() {
             devtools::open_project_editor,
             devtools::run_devtool,
             powershell::run_powershell,
+            powershell::run_command,
             full_access::full_access_status,
             full_access::full_access_set,
             full_access::full_access_check,

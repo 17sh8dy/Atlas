@@ -155,13 +155,14 @@ test('"as administrator" is never dropped', () => {
 
 test('a sentence is not an app name', () => {
   for (const s of [
-    'run npm audit',
     'open an incognito window',
     'open a new tab',
     'open a pull request',
   ]) {
     assert.equal(grammar().parse(s), null, s);
   }
+  // A command line is run as one (2.15), never looked for as an app.
+  assert.equal(grammar().parse('run npm audit')?.steps[0]?.skill, 'powershell.run');
   assert.equal(grammar().parse('run backup every night at 2am')?.steps[0]?.skill, 'routine.create');
   // these two used to be swallowed as app names; they are project actions now
   assert.equal(grammar().parse('open the terminal in this folder')?.steps[0]?.skill, 'project.terminal');

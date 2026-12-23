@@ -26,7 +26,7 @@
 import type { ExecutionMode, Skill, SkillContext } from '@atlas/core';
 import { FIND_VERB, runAgentTask, type AgentDeps, type AgentStepLog, type AgentStopReason, type AgentTaskReport } from '../agent/loop';
 import { CapabilityIndex } from '../capabilities';
-import { chainClauses } from './router';
+import { chainClauses, isDetailedBrief } from './router';
 import { asksEvenInDoItPlus } from '../safety/dangerous';
 
 /** Enough for a real multi-step job, few enough to end a task that is going nowhere. */
@@ -65,13 +65,20 @@ const ENUM_ALIASES: Record<string, string[]> = {
 };
 
 /**
+ * Building and testing a project. Their choices say HOW to do the work (which template, which build tool), which the
+ * person rarely spells out: "create a web app" was refused `project.scaffold` because it never said "vanilla", and
+ * "build it" refused npm. Nothing here removes anything, so the rule below does not apply to them.
+ */
+const CHOICE_IS_HOW = new Set(['project.scaffold', 'dependency.install', 'build.configure', 'build.run', 'build.diagnose', 'test.run']);
+
+/**
  * An action that removes things must be grounded in what was asked. The model once answered "delete the old log
  * files" with `cleanup.clean(kind: temp)`: a different set of files entirely, on a card showing 459 of them.
  * The card caught it; this stops it earlier. For a destructive skill, every enum choice must be something the
  * goal actually talks about. It can only refuse, never change the action.
  */
 export function vetDestructive(skill: Skill | null, args: Record<string, unknown>, goal: string): string | null {
-  if (!skill) return null;
+  if (!skill || CHOICE_IS_HOW.has(skill.id)) return null;
   const destructive = skill.risk === 'confirm' || DESTRUCTIVE_ID.test(skill.id);
   if (!destructive) return null;
   // Only the WORDS of the request count: a folder that happens to be called "Temp" or "Downloads" in a path
@@ -157,6 +164,14 @@ function observational(deps: { skills: { get(id: string): Skill | null } }, id: 
  */
 export function assess(goal: string, steps: readonly AgentStepLog[], index: CapabilityIndex, deps: { skills: { get(id: string): Skill | null } }): Assessment {
   const ok = steps.filter((st) => st.ok);
+  // A detailed brief is pages of requirements and rules. Matching its words to tool names says nothing about whether
+  // it was met (and made every finished brief "not done", quoting the whole message back). What Atlas can tell from its
+  // record is whether anything worked and whether the places it names were touched; it never calls a brief confirmed.
+  if (isDetailedBrief(goal)) {
+    if (!ok.length) return { completion: 'nothing', unmet: ['what you asked for'] };
+    const missed = untouchedPaths(goal, ok).map((p) => `the item ${p}`);
+    return { completion: missed.length ? 'partial' : 'reported', unmet: missed };
+  }
   const parts = chainClauses(goal);
   // A one-part question ("what does it say?") answered by looking things up is covered by those looks, whatever the
   // index makes of the sentence's words. A request for a CHANGE is never covered by reads alone.
@@ -241,6 +256,9 @@ export const CODING_GOAL = /\b(?:code|function|bug|fix|refactor|implement|script
 const READ_PAGES_GOAL = /\b(?:research|compare|reviews?|sources?|in\s+depth|explain)\b/i;
 const RESEARCH_SHELF = ['research.search', 'research.open'];
 const CODING_SHELF = ['code.search', 'files.readText', 'code.edit', 'code.write', 'build.run', 'test.run', 'project.check', 'git.status', 'git.diff'];
+/** For making something new: code.write and code.edit are for files that are already there. */
+const CREATE_SHELF = ['files.create', 'files.createFolder'];
+const MAKES_SOMETHING = /\b(?:create|build|make|write|generate|scaffold|implement)\b/i;
 const CODE_CHANGES = /^(?:code\.(?:write|edit|replaceAll)|files\.(?:create|append))$/;
 const CODE_CHECKS = /^(?:build\.run|test\.run|build\.diagnose|project\.check|script\.(?:python|node))$/;
 
@@ -274,8 +292,11 @@ export function shelfFor(
     // With full access on, the command line is always to hand.
     ...(deps.skills.isAvailableId?.('shell.full') ? ['shell.full'] : []),
     ...(RESEARCH_GOAL.test(goal) ? RESEARCH_SHELF : []),
+    ...(coding && MAKES_SOMETHING.test(goal) ? CREATE_SHELF : []),
     ...(coding ? CODING_SHELF : []),
-    ...(wantsReadShelf(goal) ? READ_SHELF : []),
+    // A detailed brief about a place needs to see what is in it, whatever else it asks for: without these the 9B, told to
+    // investigate a folder, had no way to list it and guessed at file names until it was stopped (2026-12-20).
+    ...(wantsReadShelf(goal) || (NAMES_A_PATH.test(goal) && isDetailedBrief(goal)) ? READ_SHELF : []),
   ];
   return [...new Set(ids)].filter((id) => !DENY.has(id) && deps.skills.get(id));
 }
@@ -352,6 +373,8 @@ export async function runUniversalTask(
   // Plan First exploration: the task may only LOOK (verified read-only actions), then must end with a plan. Whether a
   // skill merely looks is judged from its declared risk and the dangerous set, never from the model's description.
   const explore = extra.explore === true;
+  /** A detailed brief is read back to the model once before "done" is accepted: Atlas cannot check requirements itself. */
+  let briefReviewed = !isDetailedBrief(goal);
   const mayRun = (id: string): boolean => !explore || (observational(deps, id) && !asksEvenInDoItPlus({ id }));
 
   return runAgentTask(
@@ -363,6 +386,8 @@ export async function runUniversalTask(
       permissions: explore ? EXPLORE_PERMISSIONS : permissionsFor(deps.getExecutionMode()),
       ...(explore ? { proposePlan: { allow: (id: string) => !DENY.has(id) && Boolean(deps.skills.get(id)) } } : {}),
       askUser: true,
+      warnRepeatedFailure: true,
+      challengeCircles: isDetailedBrief(goal),
       discover: (need) => {
         const lines: string[] = [];
         for (const { skill } of index.search(need, { limit: 8 })) {
@@ -391,7 +416,13 @@ export async function runUniversalTask(
         // Exploring changes nothing by design, so "nothing that ran covers the request" would be true and useless.
         if (explore) return null;
         const a = assess(g, steps, index, deps);
-        if (!a.unmet.length) return jobChallenge(g, steps);
+        if (!a.unmet.length) {
+          const job = jobChallenge(g, steps);
+          if (briefReviewed) return isDetailedBrief(g) ? null : job; // a brief is sent back once, with everything in it
+          briefReviewed = true;
+          const changed = steps.some((st) => st.ok && !observational(deps, st.skill));
+          return `${job ? `${job} Also, ` : ''}${changed ? '' : 'so far you have only looked, and nothing was created or changed. '}go through the goal's requirements one by one against what actually ran. Do any that are missing now. If all are met, or the rest cannot be done, finish and say plainly which are done, which are not, and what was not tested.`;
+        }
         // Point at the offered action that fits the first missing part, with the arguments it takes: a small model
         // that gave up ("the path does not exist") usually only needs to be shown the next move.
         const first = a.unmet[0]!;

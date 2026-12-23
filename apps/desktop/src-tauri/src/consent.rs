@@ -65,6 +65,7 @@ pub enum Request {
     ResetStats,
     FullAccessOn,
     AdminCommand { shell: &'static str, script: String, why: &'static str },
+    Command { shell: &'static str, script: String, why: &'static str },
 }
 
 /// Strip what could be used to forge or hide text in a dialog, and bound the length.
@@ -173,6 +174,10 @@ impl Request {
             ),
             Request::AdminCommand { shell, script, why } => format!(
                 "Atlas is asking to run this in {shell} as administrator.\n\n{why}\n\n{}\n\nChoose Yes only if you want exactly this to run.",
+                quoted(script)
+            ),
+            Request::Command { shell, script, why } => format!(
+                "Atlas is asking to run this in {shell}, as you (not as administrator).\n\n{why}\n\n{}\n\nChoose Yes only if you want exactly this to run.",
                 quoted(script)
             ),
             Request::StopKey { label } => format!(
@@ -474,6 +479,7 @@ mod tests {
             Request::StopKey { label: "F9".into() },
             Request::FullAccessOn,
             Request::AdminCommand { shell: "PowerShell", script: "del x".into(), why: "It deletes." },
+            Request::Command { shell: "PowerShell", script: "del x".into(), why: "It deletes." },
         ];
         for r in reqs {
             let b = r.body();

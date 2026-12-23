@@ -1,11 +1,6 @@
 /**
- * About — what this build is, and what it does with your data.
- *
- * The second half arrived from the deleted Privacy tab. As a tab it was a
- * page with nothing on it, headed "Nothing to configure yet", which read as
- * an unfinished feature. It is not a feature — it is the single most
- * important fact about Atlas, and stated here, next to the version, it reads
- * as the plain claim it is.
+ * About — what this build is, where its terms live, and how it updates. Kept short: the long version
+ * of the privacy and security story is on Nova Legal.
  *
  * Version is read from Tauri's own app metadata (already available via
  * `@tauri-apps/api`, no new plugin); the web build has no version to show,
@@ -118,29 +113,19 @@ export function About({
       <section className="border-border flex items-start gap-3 rounded-xl border px-4 py-3.5">
         <Icons.Lock className="text-primary mt-0.5 h-4 w-4 shrink-0" />
         <div>
-          <h2 className="text-foreground text-sm font-medium">Everything stays here</h2>
+          <h2 className="text-foreground text-sm font-medium">Privacy, security and legal</h2>
           <p className="text-foreground-subtle mt-0.5 text-xs leading-relaxed">
-            No account needed, no API key, nothing uploaded by default. Atlas speaks, listens and
-            works out what you mean on this machine, and what it remembers sits in a file on this
-            disk. Some things do use the network, and only when you use them:
+            Local by default, with nothing uploaded unless you use something online: a cloud AI you
+            add, a web search, an update check, or a command that connects out. A Nova Account is
+            optional and uploads no memory or assistant data.
           </p>
-          <ul className="text-foreground-subtle mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-relaxed">
-            <li>
-              <span className="text-foreground-muted">Optional cloud AI</span> — if you add a cloud
-              provider and choose it, what you send to the assistant goes to that provider.
-            </li>
-            <li>
-              <span className="text-foreground-muted">Web searches</span> — a search you ask for
-              sends that query to the search service.
-            </li>
-            <li>
-              <span className="text-foreground-muted">Nova Account</span> — optional; signing in
-              uploads no local memory or assistant data (see Account).
-            </li>
-            <li>
-              <span className="text-foreground-muted">Updates</span> — a check, described below.
-            </li>
-          </ul>
+          <Button
+            variant="ghost"
+            className="mt-1.5 -ml-2"
+            onClick={() => void platform.openUrl?.(NOVA_LEGAL_URL)}
+          >
+            Terms, privacy and security on Nova Legal
+          </Button>
         </div>
       </section>
 
@@ -149,36 +134,12 @@ export function About({
       <section className="border-border flex items-start gap-3 rounded-xl border px-4 py-3.5">
         <Icons.Mic className="text-primary mt-0.5 h-4 w-4 shrink-0" />
         <div>
-          <h2 className="text-foreground text-sm font-medium">Voice</h2>
+          <h2 className="text-foreground text-sm font-medium">Voice credits</h2>
           <p className="text-foreground-subtle mt-0.5 text-xs leading-relaxed">
-            Atlas has twelve voices, all speaking on this machine. The four{' '}
-            <span className="text-foreground">Refined</span> voices use{' '}
-            <span className="text-foreground">Kokoro</span> (82M model, Apache 2.0). The eight{' '}
-            <span className="text-foreground">British</span> voices are speakers of Piper's{' '}
-            <span className="text-foreground">en_GB-vctk-medium</span> model, trained on the
-            University of Edinburgh Centre for Speech Technology Research's VCTK Corpus, licensed{' '}
-            <span className="text-foreground">CC BY 4.0</span>; if a Refined voice can't load,
-            Atlas speaks with the default British voice instead. Listening uses{' '}
-            <span className="text-foreground">whisper.cpp</span> and OpenAI's Whisper{' '}
-            <span className="text-foreground">base.en</span> model. Both run on this machine.
+            Speech runs on this machine: Kokoro (Apache 2.0); Piper en_GB-vctk-medium, trained on the
+            University of Edinburgh Centre for Speech Technology Research&apos;s VCTK Corpus (CC BY
+            4.0); and whisper.cpp with OpenAI&apos;s Whisper base.en.
           </p>
-        </div>
-      </section>
-
-      <section className="border-border flex items-start gap-3 rounded-xl border px-4 py-3.5">
-        <Icons.Info className="text-primary mt-0.5 h-4 w-4 shrink-0" />
-        <div>
-          <h2 className="text-foreground text-sm font-medium">Legal</h2>
-          <p className="text-foreground-subtle mt-0.5 text-xs leading-relaxed">
-            Terms, privacy and how the Nova products fit together are on Nova Legal.
-          </p>
-          <Button
-            variant="ghost"
-            className="mt-1.5 -ml-2"
-            onClick={() => void platform.openUrl?.(NOVA_LEGAL_URL)}
-          >
-            View the full Nova Ecosystem disclosure on Legal stuff
-          </Button>
         </div>
       </section>
 
@@ -216,27 +177,23 @@ export function About({
               />
             </div>
             <p className="text-foreground-subtle mt-1.5 text-xs leading-relaxed">
-              A check asks GitHub for one small file that lists the newest version. Atlas doesn't
-              include your memory, files or account details in it. Like any web request, GitHub
-              can see your IP address and that this is Atlas, and nothing is downloaded until you
-              press Update.
+              A check asks GitHub for the newest version number, so GitHub sees your IP address.
+              Nothing is downloaded until you press Update.
             </p>
           </div>
         </section>
       )}
 
       <p className="text-foreground-subtle px-1 text-[11px] leading-relaxed">
-        💡 <span className="text-foreground font-medium">Have an idea for Atlas?</span> A new feature,
-        an improvement, a change, or something completely new — we'd love to hear it. 🚀 Submit your
-        ideas in our{' '}
+        💡 Ideas or feedback? Tell us on{' '}
         <button
           type="button"
           className="text-primary underline"
           onClick={() => void platform.openUrl?.(DISCORD_URL)}
         >
           Discord
-        </button>{' '}
-        (discord.gg/XBhER9Z6EB). Your feedback helps shape the future of Atlas.
+        </button>
+        .
       </p>
 
       {platform.id === 'tauri' && (
@@ -245,9 +202,7 @@ export function About({
           <div>
             <h2 className="text-foreground text-sm font-medium">Compatibility</h2>
             <p className="text-foreground-subtle mt-0.5 text-xs leading-relaxed">
-              For the best Atlas experience, keeping Windows up to date is highly recommended. Some
-              Atlas capabilities rely on Windows features and APIs that may vary between versions.
-              An up-to-date system helps ensure I can provide the widest range of functionality.
+              Keep Windows up to date: some features depend on it.
               {windows && (
                 <>
                   {' '}

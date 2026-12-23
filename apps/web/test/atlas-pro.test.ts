@@ -33,6 +33,14 @@ describe('Atlas Pro preview', () => {
     expect(html).toContain('Everything Atlas does today stays free');
   });
 
+  test('is collapsed until opened, and keeps everything inside', () => {
+    const html = renderToStaticMarkup(createElement(AtlasPro));
+    const opening = /^<details[^>]*>/.exec(html)?.[0] ?? '';
+    expect(opening).not.toBe('');
+    expect(opening).not.toMatch(/ open(=|>| )/);
+    expect(html.indexOf('</summary>')).toBeLessThan(html.indexOf('Planned Atlas Pro features'));
+  });
+
   test('the button is a disabled label, not an action', () => {
     const html = renderToStaticMarkup(createElement(AtlasPro));
     const button = /<button[^>]*>Coming Soon<\/button>/.exec(html)?.[0] ?? '';

@@ -143,9 +143,7 @@ export function General({
       <section className="mb-8">
         <h2 className="text-foreground mb-3 text-sm font-medium">Execution mode</h2>
         <p className="text-foreground-muted mb-3 text-xs leading-relaxed">
-          How much Atlas asks before it acts. This never changes which actions are safe and which
-          aren&apos;t — only when the question about a consequential one gets put to you. The same
-          four modes are also reachable from the composer (Shift+Tab cycles them).
+          How much Atlas asks before it acts or runs a command. Shift+Tab cycles it in the composer.
         </p>
         <SegmentedControl
           options={EXECUTION_MODES.map((mode) => ({
@@ -155,26 +153,12 @@ export function General({
           value={executionMode}
           onChange={onExecutionModeChange}
         />
-        <dl className="mt-3 space-y-2.5">
-          {EXECUTION_MODES.map((mode) => (
-            <div
-              key={mode}
-              className={
-                mode === executionMode
-                  ? 'text-foreground text-xs leading-relaxed'
-                  : 'text-foreground-subtle text-xs leading-relaxed'
-              }
-            >
-              <dt className="font-medium">
-                {EXECUTION_MODE_META[mode].label}
-                {mode === DEFAULT_EXECUTION_MODE && (
-                  <span className="text-foreground-subtle ml-2 font-normal">Default option</span>
-                )}
-              </dt>
-              <dd>{EXECUTION_MODE_META[mode].description}</dd>
-            </div>
-          ))}
-        </dl>
+        <p className="text-foreground mt-3 text-xs leading-relaxed">
+          {EXECUTION_MODE_META[executionMode].description}
+          {executionMode === DEFAULT_EXECUTION_MODE && (
+            <span className="text-foreground-subtle"> Default option.</span>
+          )}
+        </p>
       </section>
 
       {platform.fullAccess && <FullAccessSetting platform={platform} />}
@@ -211,11 +195,6 @@ export function General({
             {labels.length ? labels.join(' · ') : 'None — running in the browser sandbox.'}
           </p>
         </div>
-
-        <p className="text-foreground-subtle mt-3 text-xs leading-relaxed">
-          Skills that need a capability this build doesn&apos;t have are hidden rather than shown
-          broken — which is why the browser lists fewer actions than the desktop app.
-        </p>
       </section>
 
       <AllowedFolders platform={platform} />
@@ -238,11 +217,10 @@ function FullAccessSetting({ platform }: { platform: Props['platform'] }) {
         <div>
           <h2 className="text-foreground text-sm font-medium">Full access</h2>
           <p className="text-foreground-muted mt-1 text-xs leading-relaxed">
-            Let Atlas run any PowerShell or Command Prompt command as administrator, anywhere on this
-            PC, not only in your Allowed Folders. Windows asks for administrator permission the first
-            time in each session. Atlas asks you before commands it recognises as risky, such as
-            deleting, changing security or downloading, and after it has read web pages or files.
-            It can’t recognise every risky command, so leave this off unless you need it.
+            Lift Atlas&apos;s own limits on commands: any folder, plus deleting, services, the
+            registry and downloads. Windows still asks before anything runs as administrator. Atlas
+            asks about commands it recognises as risky, but can&apos;t recognise them all, so leave
+            this off unless you need it.
           </p>
           {error && <p className="text-foreground mt-1 text-xs">{error}</p>}
         </div>
@@ -281,9 +259,8 @@ function ClipboardHistorySetting({ storage }: { storage: Storage }) {
         <div>
           <h2 className="text-foreground text-sm font-medium">Clipboard history</h2>
           <p className="text-foreground-muted mt-1 text-xs leading-relaxed">
-            Remember the last 20 things you copy so you can ask for them back (“show my clipboard
-            history”). Kept in memory only — never saved, gone when Atlas closes — and anything that
-            looks like a password, key or card number is never kept. Turning it off forgets it all.
+            Keep the last 20 things you copy, in memory only. Anything that looks like a password,
+            key or card number is skipped, and turning this off forgets it all.
           </p>
         </div>
         <Switch
@@ -321,8 +298,7 @@ function ScrollSpeed({ storage }: { storage: Storage }) {
     <section className="mb-8">
       <h2 className="text-foreground mb-3 text-sm font-medium">Scroll speed</h2>
       <p className="text-foreground-muted mb-3 text-xs leading-relaxed">
-        How fast the mouse wheel scrolls the conversation. Turn it down if long conversations fly
-        past. A single wheel flick is also capped, so it can never fling you a long way at once.
+        How fast the mouse wheel scrolls the conversation.
       </p>
       <label className="flex items-center gap-3">
         <span className="text-foreground-subtle w-14 text-xs">Speed</span>
@@ -428,9 +404,8 @@ function AllowedFolders({ platform }: { platform: Platform }) {
     <section className="mt-8">
       <h2 className="text-foreground mb-3 text-sm font-medium">Allowed folders</h2>
       <p className="text-foreground-muted mb-3 text-xs leading-relaxed">
-        Atlas can only open, read, or change something inside one of these folders — everywhere else
-        is refused, the same way running an arbitrary command is. Your home folder is here by
-        default; add another one (a projects drive, say) to let Atlas reach it too.
+        The folders Atlas may open, read or change; everywhere else is refused. Your home folder is
+        here by default. Full access lifts this for commands only.
       </p>
 
       {folders === null ? (

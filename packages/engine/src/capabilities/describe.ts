@@ -73,10 +73,10 @@ const PATH_PARAM = /^(?:path|file|folder|dir|directory|cwd|source|destination|ta
 
 /**
  * Advisory limits by what kind of work the capability does. Only `powershell.run` is known to be bounded
- * where it runs (its own 60 s limit, in Rust), so only it is marked enforced.
+ * where it runs (its own 10 minute limit, in Rust), so only it is marked enforced.
  */
 const TIMEOUTS: readonly [RegExp, number][] = [
-  [/^powershell\./, 60_000],
+  [/^powershell\./, 600_000],
   [/^(?:build|test|dependency|script|devagent|builder|app\.scaffold)\b/, 300_000],
   [/^(?:git\.(?:push|pull|clone))/, 120_000],
   [/^(?:research|docs|web\.search|net\.|network\.)/, 30_000],

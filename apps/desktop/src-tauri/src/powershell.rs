@@ -288,6 +288,32 @@ fn encoded(script: &str) -> String {
     base64(&utf16)
 }
 
+/// Windows PowerShell writes its error stream as XML ("#< CLIXML") when it is redirected and the script came
+/// in encoded. The messages in it, as the text a person would have seen; anything else is returned untouched.
+pub(crate) fn plain_errors(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let Some(start) = text.find("#< CLIXML") else { return text.into_owned() };
+    // A native program in the same script writes its own lines straight through, around the XML.
+    let mut out = text[..start].to_string();
+    let mut rest = &text[start + "#< CLIXML".len()..];
+    while let Some(at) = rest.find("<S S=\"") {
+        let Some(open) = rest[at..].find('>').map(|i| at + i + 1) else { break };
+        let Some(close) = rest[open..].find("</S>").map(|i| open + i) else { break };
+        out.push_str(&rest[open..close]);
+        rest = &rest[close..];
+    }
+    if let Some(end) = rest.find("</Objs>") {
+        out.push_str(rest[end + "</Objs>".len()..].trim_start());
+    }
+    out.replace("_x000D_", "")
+        .replace("_x000A_", "\n")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
 fn clip(mut s: String) -> (String, bool) {
     if s.chars().count() > MAX_OUTPUT_CHARS {
         s = s.chars().take(MAX_OUTPUT_CHARS).collect();
@@ -299,6 +325,90 @@ fn clip(mut s: String) -> (String, bool) {
 
 fn home_dir() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// How long an ordinary command may take. Anything meant to keep running belongs in a visible terminal.
+const COMMAND_SECS: u64 = 600;
+
+/// The refusal table read the way the shell reads the script: in cmd, `^` and a quoted command name are still
+/// the command.
+pub(crate) fn command_refusal(shell: crate::full_access::Shell, script: &str) -> Option<String> {
+    if shell != crate::full_access::Shell::Cmd {
+        return refusal(script);
+    }
+    let mut out = String::new();
+    let mut chars = script.chars().filter(|&c| c != '^').peekable();
+    let mut at_command = true;
+    while let Some(c) = chars.next() {
+        if c == '"' && at_command {
+            for q in chars.by_ref() {
+                if q == '"' || q == '\n' {
+                    break;
+                }
+                out.push(q);
+            }
+            at_command = false;
+            continue;
+        }
+        out.push(c);
+        if matches!(c, '&' | '|' | '(' | '\n') {
+            at_command = true;
+        } else if !c.is_whitespace() {
+            at_command = false;
+        }
+    }
+    refusal(&out)
+}
+
+/// Any cmd or PowerShell command, as the signed-in user. Full access lifts the refusal table and Allowed
+/// Folders (and then asks, natively, about what it recognises as risky); without it both apply.
+#[tauri::command]
+pub async fn run_command(shell: crate::full_access::Shell, script: String, cwd: Option<String>) -> Result<ToolResult, String> {
+    crate::halt::global().check()?;
+    let full = crate::full_access::full_access_status();
+    let cwd = cwd.filter(|c| !c.trim().is_empty());
+    if let Some(dir) = cwd.as_deref() {
+        if !full && !crate::allowed_folders::is_permitted(&PathBuf::from(dir)) {
+            return Err("That folder is outside the folders Atlas can touch.".into());
+        }
+        if !Path::new(dir).is_dir() {
+            return Err("That isn't a folder.".into());
+        }
+    }
+    if full {
+        let why = crate::full_access::needs_asking(shell, &script);
+        crate::full_access::check_script(&script, why)?;
+        if let Some(why) = why {
+            crate::consent::ask(crate::consent::Request::Command { shell: shell.label(), script: script.clone(), why }).await?;
+        }
+    } else {
+        if let Some(why) = command_refusal(shell, &script) {
+            return Err(why);
+        }
+        check_paths(&script)?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        // The stop may have been pressed while a question was open.
+        crate::halt::global().check()?;
+        let command = crate::full_access::user_command(shell, &script, cwd);
+        let (out, timed_out) = crate::halt::global()
+            .run_for(command, Duration::from_secs(COMMAND_SECS))
+            .map_err(|e| crate::halt::describe(&e, || format!("Couldn't start it: {e}")))?;
+        let (mut stdout, t1) = clip(String::from_utf8_lossy(&out.stdout).into_owned());
+        let (stderr, t2) = clip(plain_errors(&out.stderr));
+        if timed_out {
+            stdout.push_str(&format!("\n[Stopped after {COMMAND_SECS} seconds.]"));
+        }
+        Ok(ToolResult {
+            ok: !timed_out && out.status.success(),
+            stdout,
+            stderr,
+            exit_code: if timed_out { None } else { out.status.code() },
+            truncated: t1 || t2,
+        })
+    })
+    .await
+    .map_err(|e| format!("The command task failed: {e}"))?
 }
 
 #[tauri::command(async)]
@@ -340,7 +450,7 @@ pub fn run_powershell(script: String, cwd: Option<String>) -> Result<ToolResult,
         .map_err(|e| crate::halt::describe(&e, || format!("Couldn't start PowerShell: {e}")))?;
 
     let (mut stdout, t1) = clip(String::from_utf8_lossy(&out.stdout).into_owned());
-    let (stderr, t2) = clip(String::from_utf8_lossy(&out.stderr).into_owned());
+    let (stderr, t2) = clip(plain_errors(&out.stderr));
     if timed_out {
         stdout.push_str(&format!("\n[Stopped after {RUN_SECS} seconds.]"));
     }
@@ -359,6 +469,37 @@ mod tests {
 
     fn refused(script: &str) -> bool {
         refusal(script).is_some()
+    }
+
+    /// Real processes, unelevated, with Full access off (the default in a test).
+    #[test]
+    fn commands_run_in_both_shells_and_report_their_own_exit_code() {
+        use crate::full_access::Shell;
+        let run = |shell, script: &str| tauri::async_runtime::block_on(run_command(shell, script.to_string(), None));
+
+        let cmd = run(Shell::Cmd, "echo one&& echo two").unwrap();
+        assert!(cmd.ok && cmd.stdout.contains("one") && cmd.stdout.contains("two"), "{}", cmd.stdout);
+
+        let ps = run(Shell::Powershell, "Write-Output (6*7)").unwrap();
+        assert!(ps.ok && ps.stdout.trim() == "42", "{}", ps.stdout);
+
+        // A program that fails says so with its own code, not PowerShell's 1.
+        let failed = run(Shell::Powershell, "where.exe atlas-no-such-program").unwrap();
+        assert!(!failed.ok);
+        assert_eq!(failed.exit_code, Some(1));
+        let coded = run(Shell::Cmd, "exit /b 7").unwrap();
+        assert_eq!(coded.exit_code, Some(7));
+
+        // Errors arrive as text, not as PowerShell's XML.
+        let error = run(Shell::Powershell, "Get-Item atlas-no-such-thing").unwrap();
+        assert!(!error.ok && !error.stderr.contains("CLIXML") && error.stderr.contains("Cannot find path"), "{}", error.stderr);
+
+        // An installed command-line tool from PATH.
+        let tool = run(Shell::Cmd, "cargo --version").unwrap();
+        assert!(tool.ok && tool.stdout.contains("cargo"), "{} {}", tool.stdout, tool.stderr);
+
+        assert!(run(Shell::Cmd, "d^el x").is_err());
+        assert!(run(Shell::Cmd, "dir && \"del\" x").is_err());
     }
 
     #[test]
